@@ -221,7 +221,8 @@ fn write_png(path: &Path, img: &impl ThumbPixels, uri: &str, mtime: u64) {
     }
     use std::os::unix::fs::PermissionsExt;
     let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-    let tmp = dir.join(format!(".rivet-{}-{}.png", std::process::id(), mtime));
+    let Some(name) = path.file_name() else { return };
+    let tmp = dir.join(format!(".rivet-{}-{}", std::process::id(), name.to_string_lossy()));
     let ok = (|| -> Option<()> {
         let f = std::fs::File::create(&tmp).ok()?;
         let (w, h, rgba) = img.rgba();
@@ -472,6 +473,28 @@ mod tests {
         assert_eq!(cached_mtime(&p), Some(1234));
         assert!(read_cached(&p, 1234).is_some_and(|c| c.dimensions() == (4, 3)));
         assert!(read_cached(&p, 99).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn pictures_with_the_same_mtime_saved_at_once_keep_their_own_thumbnails() {
+        let dir = std::env::temp_dir().join(format!("rivet-thumb-race-{}", std::process::id()));
+        let threads: Vec<_> = (0..8u8)
+            .map(|i| {
+                let dir = dir.clone();
+                std::thread::spawn(move || {
+                    let img = image::RgbaImage::from_pixel(64, 64, image::Rgba([i, 0, 0, 255]));
+                    for _ in 0..20 {
+                        write_png(&dir.join(format!("{i}.png")), &img, &format!("file:///{i}"), 1234);
+                    }
+                })
+            })
+            .collect();
+        threads.into_iter().for_each(|t| t.join().unwrap());
+        for i in 0..8u8 {
+            let img = read_cached(&dir.join(format!("{i}.png")), 1234).unwrap();
+            assert_eq!(img.get_pixel(0, 0)[0], i, "thumbnail {i} holds another picture");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
