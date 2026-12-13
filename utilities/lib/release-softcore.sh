@@ -115,6 +115,7 @@ It needs the libraries a Wayland desktop usually has: libseat, libinput, libgbm,
 libxkbcommon and PipeWire. The program is built for x86_64 and glibc $glibc or newer (Ubuntu
 24.04, Fedora 40, Debian 13 and later). Or build it from source: \`cargo build --release -p softcore\`.
 EOF
+release_follow >>"$notes"
 echo "Built dist/$NAME.tar.gz and $notes."
 
 [ -n "$draft" ] || exit 0

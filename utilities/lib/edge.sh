@@ -111,6 +111,7 @@ if [ ! -f "$OUT/$NAME.tar.gz" ] || [ ! -f "$OUT/$APPIMAGE" ] || [ ! -f "$NOTES" 
         echo
         echo "### New since the last release"
         awk -v v="## $EDGE" '$0 ~ "^## " { p = (index($0, v) == 1); next } p' "$WT/$APP/CHANGELOG.md"
+        release_follow
     } > "$NOTES"
     echo "Built $OUT/$NAME.tar.gz and $OUT/$APPIMAGE."
 fi

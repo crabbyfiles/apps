@@ -161,6 +161,7 @@ cd $NAME
 Portable $ARCH build, linked against glibc ${LINK_GLIBC:-$GLIBC_LINK_VERSION}. Or build from source: \`cargo build --release -p $PKG\`.
 EOF
 fi
+release_follow >> "$NOTES"
 
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag -a "$TAG" -m "$TITLE $VERSION"
 if [ -n "$SYSTEM" ]; then
