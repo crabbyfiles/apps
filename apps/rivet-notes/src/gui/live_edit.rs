@@ -21,8 +21,8 @@ pub(super) enum Hit {
     Task(usize, Pos2),
     /// A journal bullet's fold: its line.
     Fold(usize),
-    /// A journal bullet's dot, which zooms into it: its line.
-    Zoom(usize),
+    /// A journal bullet's dot (a node): a click selects it, Ctrl+click zooms into it. Its line.
+    Node(usize),
 }
 
 /// The colors and sizes live mode draws with.
@@ -49,6 +49,33 @@ pub(super) struct LiveLook {
     pub zoom: Option<usize>,
     /// The note's links to blocks and headings, with what each shows on hover.
     pub cards: super::journal::Cards,
+    /// The line of the selected node (a bullet whose dot was clicked).
+    pub active: Option<usize>,
+    /// The line of the bullet the caret or the selected node is in: its branch gets guides.
+    pub branch: Option<usize>,
+}
+
+/// What [decorate] drew for the nodes, for checks.
+#[derive(Default)]
+pub(super) struct Nodes {
+    /// The node whose dot the pointer is on (it wears a faint ring).
+    pub hover: Option<usize>,
+    /// The bullets whose guides were drawn: the current branch.
+    pub guides: Vec<usize>,
+}
+
+/// The ring around a node's dot: faint under the pointer, solid when the node is selected.
+/// Modern draws it in the accent; Retro in ink.
+fn node_ring(p: &egui::Painter, centre: Pos2, size: f32, look: &LiveLook, active: bool) {
+    let r = (size * 0.45).max(6.5);
+    let ink = if rivet_look::theme::retro() { look.text } else { look.accent };
+    let s = match (active, rivet_look::theme::retro()) {
+        (true, true) => Stroke::new(1.5, ink),
+        (true, false) => Stroke::new(1.6, ink),
+        (false, true) => Stroke::new(1.5, ink.gamma_multiply(0.3)),
+        (false, false) => Stroke::new(1.2, ink.gamma_multiply(0.45)),
+    };
+    p.circle_stroke(centre, r, s);
 }
 
 impl LiveLook {
@@ -511,13 +538,23 @@ pub(super) fn sign_mark(p: &egui::Painter, r: Rect, sign: rivet_md::Sign, accent
 
 /// Draw bullets, check boxes, quote bars and rules over the laid-out text. Returns the byte of
 /// a check box's mark when one was clicked (to tick or untick it).
-pub(super) fn decorate(ui: &egui::Ui, text: &str, raw: Option<(usize, usize)>, held: Option<(usize, u8)>, out: &egui::text_edit::TextEditOutput, look: &LiveLook, under: egui::layers::ShapeIdx) -> Vec<(Rect, Hit)> {
+pub(super) fn decorate(ui: &egui::Ui, text: &str, raw: Option<(usize, usize)>, held: Option<(usize, u8)>, out: &egui::text_edit::TextEditOutput, look: &LiveLook, under: egui::layers::ShapeIdx) -> (Vec<(Rect, Hit)>, Nodes) {
     let l = look.analyze(text, raw, held);
     let p = ui.painter().with_clip_rect(ui.clip_rect());
     let at = |c: usize| out.galley.pos_from_cursor(CCursor::new(c)).translate(out.galley_pos.to_vec2());
     let pointer = ui.ctx().pointer_hover_pos();
     let mut boxes = Vec::new();
     let mut glows: Vec<egui::Shape> = Vec::new();
+    let mut nodes = Nodes::default();
+    // Where each line starts, in characters.
+    let starts: Vec<usize> = std::iter::once(0)
+        .chain(text.split_inclusive('\n').scan(0, |c, l| {
+            *c += l.chars().count();
+            Some(*c)
+        }))
+        .collect();
+    let line_end = |n: usize| starts.get(n + 1).map(|s| s - usize::from(*s > 0 && text.split_inclusive('\n').nth(n).is_some_and(|l| l.ends_with('\n')))).unwrap_or(starts[starts.len() - 1]);
+    let all = if look.active.is_some() || look.branch.is_some() { crate::outline::bullets(text) } else { Vec::new() };
     for d in &l.decos {
         match *d {
             Deco::Bullet(c) => {
@@ -529,13 +566,24 @@ pub(super) fn decorate(ui: &egui::Ui, text: &str, raw: Option<(usize, usize)>, h
                 if l.decos.iter().any(|d| matches!(d, Deco::Fold { at, folded: true, .. } if *at == c)) {
                     p.circle_filled(centre, (look.size * 0.45).max(6.5), look.weak.gamma_multiply(0.45));
                 }
-                // Any bullet zooms in when its dot is clicked.
+                // A click on the dot selects the bullet, Ctrl+click zooms into it.
                 let hit = Rect::from_center_size(centre, Vec2::splat((look.size * 0.9).max(14.0))).intersect(out.text_clip_rect);
+                let line = starts.partition_point(|s| *s <= c) - 1;
+                if look.active == Some(line) {
+                    // Selected: its first paragraph lit up behind the words, and a solid ring.
+                    let last = crate::outline::at_line(&all, line).map(|b| b.lead_end).unwrap_or(line);
+                    let bottom = at(line_end(last)).bottom();
+                    let row = Rect::from_min_max(Pos2::new(centre.x - (look.size * 0.45).max(6.5) - 5.0, a.top() - 1.0), Pos2::new(out.text_clip_rect.right(), bottom + 1.0));
+                    glows.push(egui::Shape::rect_filled(row, rivet_look::theme::r_sm(), look.accent.gamma_multiply(0.10)));
+                    node_ring(&p, centre, look.size, look, true);
+                } else if pointer.is_some_and(|q| hit.contains(q)) {
+                    node_ring(&p, centre, look.size, look, false);
+                }
                 if pointer.is_some_and(|q| hit.contains(q)) {
                     ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    nodes.hover = Some(line);
                 }
-                let line = text.chars().take(c).filter(|ch| *ch == '\n').count();
-                boxes.push((hit, Hit::Zoom(line)));
+                boxes.push((hit, Hit::Node(line)));
                 p.circle_filled(centre, (look.size * 0.17).max(2.2), look.accent);
             }
             Deco::Fold { at: c, line, folded, under, end } => {
@@ -665,6 +713,24 @@ pub(super) fn decorate(ui: &egui::Ui, text: &str, raw: Option<(usize, usize)>, h
             }
         }
     }
+    // The branch the caret or the selected node is in: a faint line down from each bullet in
+    // it, through what's under that bullet, in the indent left of its children.
+    if let Some(at_line) = look.branch {
+        let mut chain = crate::outline::ancestors(&all, at_line);
+        chain.push(at_line);
+        let col = if rivet_look::theme::retro() { look.text.gamma_multiply(0.22) } else { look.weak.gamma_multiply(0.32) };
+        for line in chain {
+            let Some(b) = crate::outline::at_line(&all, line).filter(|b| b.children && look.zoom.is_none_or(|z| b.line > z)) else { continue };
+            // The node: the middle of its dot, or of its box.
+            let c = starts[line] + b.ws.chars().count();
+            let (x, y) = if b.mark.is_some() { ((at(c + 2).left() + at(c + 5).left()) / 2.0, at(c + 2).center().y) } else { ((at(c).left() + at(c + b.marker.chars().count()).left()) / 2.0, at(c).center().y) };
+            let (y0, y1) = (y + (look.size * 0.45).max(6.5) + 2.0, at(line_end(b.end)).bottom() - 2.0);
+            if y1 - y0 > 4.0 {
+                p.line_segment([Pos2::new(x, y0), Pos2::new(x, y1)], Stroke::new(1.0, col));
+                nodes.guides.push(line);
+            }
+        }
+    }
     ui.painter().set(under, egui::Shape::Vec(glows));
     // Rendered links to notes open with a click.
     for link in crate::links::outgoing(text) {
@@ -712,7 +778,7 @@ pub(super) fn decorate(ui: &egui::Ui, text: &str, raw: Option<(usize, usize)>, h
         }
         boxes.push((r, Hit::Link(link.target, link.section)));
     }
-    boxes
+    (boxes, nodes)
 }
 
 #[cfg(test)]

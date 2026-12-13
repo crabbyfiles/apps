@@ -91,6 +91,13 @@ struct Doc {
     /// A heading the caret is on: its line and its words when the caret came to it, so links
     /// to it can follow a rename when the caret leaves.
     heading_edit: Option<(usize, String)>,
+    /// The selected node: the line of the journal bullet whose dot was clicked. While one is
+    /// selected the text gives up the keyboard (its caret is kept), and Up, Down, Esc and the
+    /// menu key act on the node.
+    node: Option<usize>,
+    /// Checks: the hovered node and the guides drawn last frame.
+    #[cfg(test)]
+    nodes: live_edit::Nodes,
 }
 
 /// An editing command from the text's right-click menu, carried out on the next frame (once
@@ -433,6 +440,14 @@ impl NotesApp {
                 d.zoom = zoom::key_at(&d.body, b.line);
             }
         }
+        // RIVET_NOTES_NODE=words selects the journal bullet with those words, as a click on its dot does.
+        if checking
+            && let Ok(w) = std::env::var("RIVET_NOTES_NODE")
+            && let Some(d) = app.doc.as_mut()
+        {
+            let lines: Vec<&str> = d.body.split('\n').collect();
+            d.node = crate::outline::bullets(&d.body).into_iter().find(|b| crate::outline::words(lines[b.line], b) == w).map(|b| b.line);
+        }
         // Test hook for checks: RIVET_NOTES_SELECT=A,B selects those characters in the note's text.
         if let Some((a, b)) = std::env::var("RIVET_NOTES_SELECT").ok().and_then(|v| {
             let (a, b) = v.split_once(',')?;
@@ -728,6 +743,9 @@ impl NotesApp {
             scroll_to: None,
             zoom: None,
             heading_edit: None,
+            node: None,
+            #[cfg(test)]
+            nodes: Default::default(),
         });
         self.record(before);
         if let (Some(v), Some(dir)) = (&self.vault, p.parent()) {

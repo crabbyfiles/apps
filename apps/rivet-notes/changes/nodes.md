@@ -1,0 +1,4 @@
+- A bullet's dot is now a node you can point at and pick: it wears a faint ring under the pointer, and a click selects the bullet without moving the caret. Up and Down move the selection, Esc lets go, and Ctrl+click zooms in.
+- Right-click a dot, or press Shift+F10 with a bullet selected, for its menu: Zoom In, Fold, Copy Bullet Link, Move Up and Down, Indent, Outdent, Signifier and Delete (Ctrl+Z puts it back).
+- Faint guides run down the branch the caret is in, and nowhere else.
+- The zoom breadcrumb marks each bullet with its node instead of a text bullet.
