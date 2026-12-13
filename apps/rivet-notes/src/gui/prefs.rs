@@ -116,7 +116,7 @@ const KEYS: [(&str, &[(&str, &str)]); 4] = [
             ("Fold / unfold a bullet", "Ctrl+Up / Down"),
             ("Select a bullet", "Click its dot"),
             ("Select the bullet above / below", "Up / Down"),
-            ("Bullet menu for the selected bullet", "Shift+F10 or Menu"),
+            ("Open the selected bullet's menu", "Shift+F10 or Menu"),
             ("Let go of the selected bullet", "Esc"),
             ("Zoom into a bullet", "Ctrl+click its dot"),
             ("Zoom into / out of a bullet", "Alt+Right / Left"),
