@@ -14,6 +14,10 @@ pub struct Bullet {
     pub line: usize,
     /// The last line of the bullet with everything nested under it.
     pub end: usize,
+    /// The last line of its first paragraph: its own line, and the lines right under it that
+    /// go on with its words. What's after that (more paragraphs, code, quotes, pictures,
+    /// bullets) folds away under it.
+    pub lead_end: usize,
     /// How far it's indented, in columns.
     pub indent: usize,
     /// How many bullets it sits inside.
@@ -30,7 +34,7 @@ pub struct Bullet {
     pub id: Option<String>,
     /// Logseq marked it folded (a `collapsed:: true` line under it).
     pub collapsed: bool,
-    /// Bullets are nested under it.
+    /// Something folds away under it: bullets, or blocks written under its first paragraph.
     pub children: bool,
 }
 
@@ -67,21 +71,26 @@ fn item(line: &str) -> Option<(String, Option<char>, usize)> {
     Some((marker, mark, at))
 }
 
+/// A line under a bullet that goes on with its words, rather than starting a block of its own
+/// (a paragraph after a blank line, code, a quote, a table, a picture, a heading, a bullet).
+fn goes_on(line: &str) -> bool {
+    let t = line.trim();
+    !t.is_empty() && item(line).is_none() && !t.starts_with("```") && !t.starts_with("~~~") && !t.starts_with(['>', '|']) && crate::live::heading_level(t) == 0 && crate::live::image_only(t).is_none() && id_line(t).is_none() && !is_property(t)
+}
+
 /// Every list item of `body`, outside fenced code, in order.
 pub fn bullets(body: &str) -> Vec<Bullet> {
     let ls = lines(body);
     let mut out: Vec<Bullet> = Vec::new();
-    let mut fence = false;
+    let mut fence: Option<&str> = None;
     // The bullets still open above (their index in `out`), outermost first.
     let mut open: Vec<usize> = Vec::new();
     for (n, l) in ls.iter().enumerate() {
         let t = l.trim_start();
-        if t.starts_with("```") || t.starts_with("~~~") {
-            fence = !fence;
-            open.clear();
-            continue;
-        }
-        if fence {
+        if let Some(f) = fence {
+            if t.starts_with(f) {
+                fence = None;
+            }
             continue;
         }
         if l.trim().is_empty() {
@@ -90,6 +99,14 @@ pub fn bullets(body: &str) -> Vec<Bullet> {
         let indent = indent_width(l);
         while open.last().is_some_and(|&o| out[o].indent >= indent) {
             open.pop();
+        }
+        // Code: written under a bullet, it's the bullet's; anywhere else it ends the list.
+        if t.starts_with("```") || t.starts_with("~~~") {
+            fence = Some(&t[..3]);
+            if indent == 0 {
+                open.clear();
+            }
+            continue;
         }
         let Some((marker, mark, text_at)) = item(l) else {
             // Text that isn't indented under the bullets above ends them.
@@ -110,13 +127,24 @@ pub fn bullets(body: &str) -> Vec<Bullet> {
             out[p].children = true;
         }
         let ws = l[..l.len() - l.trim_start_matches([' ', '\t']).len()].to_string();
-        out.push(Bullet { line: n, end: n, indent, depth: open.len(), ws, marker, mark, text_at, id, collapsed: false, children: false });
+        out.push(Bullet { line: n, end: n, lead_end: n, indent, depth: open.len(), ws, marker, mark, text_at, id, collapsed: false, children: false });
         open.push(out.len() - 1);
     }
-    // Where each one ends: the lines indented under it (blank lines only between them).
+    // Where each one ends: the lines indented under it (blank ones only between them, and
+    // anything inside code that starts under it).
     for b in &mut out {
         let mut k = b.line + 1;
+        let mut code: Option<&str> = None;
         while k < ls.len() {
+            let t = ls[k].trim_start();
+            if let Some(f) = code {
+                if t.starts_with(f) {
+                    code = None;
+                }
+                b.end = k;
+                k += 1;
+                continue;
+            }
             if ls[k].trim().is_empty() {
                 match (k + 1..ls.len()).find(|&j| !ls[j].trim().is_empty()) {
                     Some(j) if indent_width(ls[j]) > b.indent => k = j,
@@ -124,12 +152,23 @@ pub fn bullets(body: &str) -> Vec<Bullet> {
                 }
             }
             let t = ls[k].trim_start();
-            if indent_width(ls[k]) <= b.indent || t.starts_with("```") || t.starts_with("~~~") {
+            if indent_width(ls[k]) <= b.indent {
                 break;
+            }
+            if t.starts_with("```") || t.starts_with("~~~") {
+                code = Some(&t[..3]);
             }
             b.end = k;
             k += 1;
         }
+        // Its first paragraph: the lines right under it that aren't a block of their own.
+        // A heading has none.
+        if crate::live::heading_level(&ls[b.line][b.text_at.min(ls[b.line].len())..]) == 0 {
+            while b.lead_end < b.end && goes_on(ls[b.lead_end + 1]) {
+                b.lead_end += 1;
+            }
+        }
+        b.children |= (b.lead_end + 1..=b.end).any(|k| !ls[k].trim().is_empty() && !is_property(ls[k]));
     }
     out
 }
@@ -146,11 +185,16 @@ pub fn ancestors(all: &[Bullet], line: usize) -> Vec<usize> {
     out
 }
 
-/// The words of a bullet: after its mark and box, without its block ID.
+/// The words of a bullet: after its mark and box, without its block ID or a heading's mark.
 pub fn words<'a>(body_line: &'a str, b: &Bullet) -> &'a str {
     let l = body_line.trim_end_matches('\r');
     let t = &l[b.text_at.min(l.len())..];
-    block_id(t).map(|(w, _)| w).unwrap_or(t).trim()
+    let t = block_id(t).map(|(w, _)| w).unwrap_or(t).trim();
+    // A bullet that's a heading: its words, without the heading's mark.
+    match t.bytes().take_while(|c| *c == b'#').count() {
+        n @ 1..=6 if t[n..].starts_with(' ') => t[n..].trim(),
+        _ => t,
+    }
 }
 
 fn fnv(s: &str) -> u64 {
@@ -187,7 +231,7 @@ pub fn hidden_lines(all: &[Bullet], keys: &[String], folded: &dyn Fn(&str, bool)
     let mut out = vec![false; last];
     for (b, k) in all.iter().zip(keys) {
         if b.children && folded(k, b.collapsed) {
-            for h in out.iter_mut().take(b.end + 1).skip(b.line + 1) {
+            for h in out.iter_mut().take(b.end + 1).skip(b.lead_end + 1) {
                 *h = true;
             }
         }
@@ -415,11 +459,13 @@ pub fn enter(body: &str, caret: usize, folded: bool) -> Option<Edit> {
     let at_end = rest.trim().is_empty();
     let (ws, marker, insert_after_line) = match first_child {
         // The first bullet under it, written like the others there.
+        // (after what's written above it, under this bullet's words).
         Some(c) if !folded && at_end => {
             let m = if c.marker.ends_with(['.', ')']) { format!("1{}", &c.marker[c.marker.len() - 1..]) } else { c.marker.clone() };
-            (c.ws.clone(), m, n)
+            (c.ws.clone(), m, c.line - 1)
         }
-        _ if folded && at_end => (b.ws.clone(), marker, b.end),
+        // After it, and everything under it.
+        _ if at_end => (b.ws.clone(), marker, b.end),
         _ => (b.ws.clone(), marker, n),
     };
     let new_line = format!("{ws}{marker} {mark}{}", rest.trim_start());
@@ -692,8 +738,11 @@ pub fn ensure_block_id(body: &str, line: usize, seed: u64) -> Option<(String, St
             let id = new_id(body, seed);
             let end = starts[b.last] + ls[b.last].len();
             let after = if ls.get(b.last + 1).is_some_and(|l| !l.trim().is_empty()) { "\n" } else { "" };
+            // Under a bullet, the ID's line is indented like the block, so it stays the bullet's.
+            let first = ls[b.first];
+            let ws = &first[..first.len() - first.trim_start().len()];
             let mut text = body.to_string();
-            text.insert_str(end, &format!("\n\n^{id}{after}"));
+            text.insert_str(end, &format!("\n\n{ws}^{id}{after}"));
             Some((text, id))
         }
     }
@@ -792,7 +841,7 @@ pub fn follow_folds(old: &str, new: &str, folded: &[String]) -> Vec<(String, Str
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use rivet_md::Sign;
 
@@ -1024,5 +1073,43 @@ mod tests {
         let blocks = rivet_md::parse(LOGSEQ);
         let rivet_md::Block::List(items) = &blocks[0] else { panic!() };
         assert_eq!(items.iter().map(|i| (i.depth, i.text.as_str())).collect::<Vec<_>>(), [(0, "Project kickoff"), (1, "Agenda"), (2, "Budget"), (1, "TODO Book the room"), (0, "Lunch")]);
+    }
+
+    /// A note with blocks written inside its bullets.
+    pub(crate) const RICH: &str = "- ## Plan\n\t- [ ] call\n- words\n  more words\n\n  A second paragraph.\n\n  ```rust\n  - not a bullet\n  ```\n- > said so\n- last\n";
+
+    #[test]
+    fn blocks_inside_bullets_go_with_them() {
+        let all = bullets(RICH);
+        // The bullet in the code isn't one; the code is its bullet's, and its first paragraph
+        // (with the line that goes on with it) stays when it folds.
+        assert_eq!(all.iter().map(|b| (b.line, b.end, b.lead_end, b.children)).collect::<Vec<_>>(), [(0, 1, 0, true), (1, 1, 1, false), (2, 9, 3, true), (10, 10, 10, false), (11, 11, 11, false)]);
+        let keys = keys(RICH, &all);
+        let hidden = hidden_lines(&all, &keys, &|k, _| k == keys[1].as_str() || k == keys[2].as_str());
+        assert_eq!((0..10).filter(|n| hidden.get(*n).copied().unwrap_or(false)).collect::<Vec<_>>(), [4, 5, 6, 7, 8, 9]);
+        // A heading bullet's words are its heading's.
+        assert_eq!(words("- ## Plan ^abc123", &all[0]), "Plan");
+        // Moving, indenting and outdenting take what's under a bullet along.
+        let at = RICH.find("words").unwrap();
+        let up = move_bullet(RICH, (at, at), true).unwrap();
+        assert_eq!(up.text, "- words\n  more words\n\n  A second paragraph.\n\n  ```rust\n  - not a bullet\n  ```\n- ## Plan\n\t- [ ] call\n- > said so\n- last\n");
+        let down = move_bullet(RICH, (at, at), false).unwrap();
+        assert!(down.text.starts_with("- ## Plan\n\t- [ ] call\n- > said so\n- words\n"), "{}", down.text);
+        let tab = indent(RICH, (at, at)).unwrap();
+        assert!(tab.text.contains("\t- words\n\t  more words\n\n\t  A second paragraph.\n\n\t  ```rust\n\t  - not a bullet\n\t  ```\n"), "{}", tab.text);
+        let back = outdent(&tab.text, tab.sel).unwrap();
+        assert_eq!(back.text, RICH);
+        // Enter at the end of a bullet with blocks under it: the next bullet goes after them.
+        let end = RICH.find("words\n").unwrap() + 5;
+        let e = enter(RICH, end, false).unwrap();
+        assert!(e.text.contains("  ```\n- \n- > said so"), "{}", e.text);
+        // Enter on a heading bullet with a bullet under it: the first bullet under it.
+        let e = enter(RICH, 9, false).unwrap();
+        assert!(e.text.starts_with("- ## Plan\n\t- \n\t- [ ] call\n"), "{}", e.text);
+        // A link to the code under a bullet: its ID line is the bullet's too.
+        let (t, id) = ensure_block_id(RICH, 8, 7).unwrap();
+        assert!(t.contains(&format!("  ```\n\n  ^{id}\n\n- > said so")), "{t}");
+        assert_eq!(bullets(&t)[2].end, 11);
+        assert_eq!(find(&t, &format!("^{id}")), Some(7));
     }
 }

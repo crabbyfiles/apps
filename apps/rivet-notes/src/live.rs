@@ -68,6 +68,9 @@ pub enum Pad {
     DotText,
     /// Before a bullet's words, after its box.
     BoxText,
+    /// Before a line written under a bullet (more of its words, code, a quote, a picture): in
+    /// line with the words of the bullet at this depth.
+    Cont(u8),
 }
 
 /// Something drawn over the text; positions are character indices.
@@ -76,23 +79,56 @@ pub enum Deco {
     /// A bullet in place of the list mark at this character.
     Bullet(usize),
     /// A check box over `[ ]` starting at this character; `byte` is the space or x inside.
-    Check { at: usize, done: bool, doing: bool, byte: usize },
+    Check {
+        at: usize,
+        done: bool,
+        doing: bool,
+        byte: usize,
+    },
     /// A super todo's details, drawn after its text (at this character).
-    Todo { at: usize, due: Option<chrono::NaiveDate>, priority: crate::tasks::Priority, done: bool },
+    Todo {
+        at: usize,
+        due: Option<chrono::NaiveDate>,
+        priority: crate::tasks::Priority,
+        done: bool,
+    },
     /// A super todo's text (characters `from..to` on line `line`): clicking it opens its panel.
     /// A picture shown in place of its line (at this character).
-    Image { at: usize, src: String },
-    Super { line: usize, start: usize, from: usize, to: usize, due: Option<chrono::NaiveDate>, priority: crate::tasks::Priority, done: bool },
+    Image {
+        at: usize,
+        src: String,
+    },
+    Super {
+        line: usize,
+        start: usize,
+        from: usize,
+        to: usize,
+        due: Option<chrono::NaiveDate>,
+        priority: crate::tasks::Priority,
+        done: bool,
+    },
     /// A quote bar at this character (the `>`).
     Quote(usize),
     /// A horizontal rule on the line starting at this character.
     Rule(usize),
     /// A bullet-journal signifier over `[>]` starting at this character.
-    Sign { at: usize, sign: rivet_md::Sign },
+    Sign {
+        at: usize,
+        sign: rivet_md::Sign,
+    },
     /// A journal bullet with bullets under it (its mark at this character, on line `line`).
-    Fold { at: usize, line: usize, folded: bool, under: usize, end: usize },
+    Fold {
+        at: usize,
+        line: usize,
+        folded: bool,
+        under: usize,
+        end: usize,
+    },
     /// A bullet's block ID (hidden), with the bullet's text ending at character `at`.
-    BlockId { at: usize, id: String },
+    BlockId {
+        at: usize,
+        id: String,
+    },
 }
 
 /// A fenced code block's text and language, for coloring.
@@ -102,6 +138,38 @@ pub struct Block {
     pub whole: Range<usize>,
     pub inner: Range<usize>,
     pub lang: String,
+    /// Where its opening fence's mark is: past the indent of code written under a bullet.
+    pub at: usize,
+    /// How many columns of each line's indent are the bullet's, not the code's.
+    pub strip: usize,
+}
+
+impl Block {
+    /// The code as written, without the indent it has for sitting under a bullet.
+    pub fn code(&self, text: &str) -> String {
+        let inner = text[self.inner.clone()].trim_end_matches(['\n', '\r']);
+        if self.strip == 0 {
+            return inner.to_string();
+        }
+        inner.split('\n').map(|l| &l[strip_len(l, self.strip)..]).collect::<Vec<_>>().join("\n")
+    }
+}
+
+/// How many bytes of `line`'s indent make up `cols` columns (a tab to the next multiple of
+/// four), stopping at its first letter.
+fn strip_len(line: &str, cols: usize) -> usize {
+    let mut w = 0;
+    for (k, c) in line.char_indices() {
+        if w >= cols {
+            return k;
+        }
+        match c {
+            ' ' => w += 1,
+            '\t' => w = (w / 4 + 1) * 4,
+            _ => return k,
+        }
+    }
+    line.len()
 }
 
 pub struct Live {
@@ -149,6 +217,18 @@ pub fn analyze_zoomed(text: &str, raw: Option<(usize, usize)>, held: Option<(usi
     let hidden = crate::outline::hidden_lines(&bullets, &keys, &|k, c| !open.iter().any(|o| *o == k) && folded(k, c));
     let outside = |i: usize| zb.as_ref().is_some_and(|z| i < z.line || i > z.end);
     let shift = zb.as_ref().map(|z| z.depth + 1).unwrap_or(0);
+    // A line written under a bullet (not a bullet itself) sits in line with its words: the
+    // room before it, by the bullet it's under. Under the bullet zoomed into, at the left edge.
+    let cont = |i: usize| -> Option<Pad> {
+        let b = bullets.iter().filter(|b| b.line < i && b.end >= i).max_by_key(|b| b.line)?;
+        if b.marker.len() != 1 || bullets.iter().any(|o| o.line == i) {
+            return None;
+        }
+        if zb.as_ref().is_some_and(|z| z.line == b.line) {
+            return Some(Pad::None);
+        }
+        Some(Pad::Cont(b.depth.saturating_sub(shift).min(u8::MAX as usize) as u8))
+    };
     let mut st = vec![St::default(); text.len()];
     let mut decos = Vec::new();
     let mut blocks = Vec::new();
@@ -189,7 +269,12 @@ pub fn analyze_zoomed(text: &str, raw: Option<(usize, usize)>, held: Option<(usi
                 s.heading = 1;
             }
             let end = r.start + body.len();
-            let words = (r.start + z.text_at).min(end);
+            let mut words = (r.start + z.text_at).min(end);
+            // A bullet that's a heading: its mark goes too (the title is a heading already).
+            let n = text[words..end].bytes().take_while(|b| *b == b'#').count();
+            if (1..=6).contains(&n) && text[words + n..end].starts_with(' ') {
+                words += n + 1;
+            }
             for s in &mut st[r.start..words] {
                 s.hide = Hide::Tiny;
             }
@@ -232,6 +317,20 @@ pub fn analyze_zoomed(text: &str, raw: Option<(usize, usize)>, held: Option<(usi
             let end = if j < lines.len() { j } else { lines.len() - 1 };
             let whole = r.start..lines[end].end;
             let editing = touches(&whole);
+            // Under a bullet: each line's indent, up to the fence's, is the bullet's.
+            let strip = if cont(i).is_some() { rivet_md::indent_width(body) } else { 0 };
+            if let Some(pad) = cont(i) {
+                for lr in lines.iter().take(end + 1).skip(i) {
+                    let len = text[lr.clone()].trim_end_matches(['\n', '\r']).len();
+                    let n = strip_len(&text[lr.clone()], strip).min(len);
+                    for s in &mut st[lr.start..lr.start + n] {
+                        s.hide = Hide::Tiny;
+                    }
+                    if n < len {
+                        st[lr.start + n].pad = pad;
+                    }
+                }
+            }
             for (k, lr) in lines.iter().enumerate().take(end + 1).skip(i) {
                 let is_fence = k == i || (k == end && j < lines.len());
                 for s in &mut st[lr.clone()] {
@@ -249,7 +348,7 @@ pub fn analyze_zoomed(text: &str, raw: Option<(usize, usize)>, held: Option<(usi
             }
             let inner_start = lines.get(i + 1).map(|l| l.start).unwrap_or(r.end).min(lines[end].end);
             let inner_end = if j < lines.len() { lines[end].start } else { lines[end].end };
-            blocks.push(Block { whole: whole.clone(), inner: inner_start..inner_end.max(inner_start), lang });
+            blocks.push(Block { whole: whole.clone(), inner: inner_start..inner_end.max(inner_start), lang, at: r.start + indent, strip });
             i = end + 1;
             continue;
         }
@@ -268,13 +367,26 @@ pub fn analyze_zoomed(text: &str, raw: Option<(usize, usize)>, held: Option<(usi
                 }
             }
         }
+        if bullet.is_none()
+            && let Some(pad) = cont(i)
+            && indent < body.len()
+        {
+            for s in &mut st[r.start..r.start + indent] {
+                s.hide = Hide::Tiny;
+            }
+            st[r.start + indent].pad = pad;
+        }
         // The line being edited: plain Markdown, at the size it had (nothing re-renders while
         // typing on it).
         if editing {
             // Headings take their size from their marks straight away (so a new heading is
-            // the right size before its text is typed); nothing else changes while typing.
+            // the right size before its text is typed); nothing else changes while typing. A
+            // bullet's words can be a heading too.
             let _ = held;
-            let level = heading_level(body);
+            let level = match bullet {
+                Some(b) => heading_level(&body[b.text_at.min(body.len())..]),
+                None => heading_level(body),
+            };
             for s in &mut st[r.clone()] {
                 s.heading = level;
             }
@@ -299,7 +411,7 @@ pub fn analyze_zoomed(text: &str, raw: Option<(usize, usize)>, held: Option<(usi
                 s.hide = Hide::Tiny;
                 s.image_h = h.clamp(1.0, 2000.0) as u16;
             }
-            decos.push(Deco::Image { at: char_at(r.start), src: src.to_string() });
+            decos.push(Deco::Image { at: char_at(r.start + indent), src: src.to_string() });
             i += 1;
             continue;
         }
@@ -399,12 +511,44 @@ pub fn analyze_zoomed(text: &str, raw: Option<(usize, usize)>, held: Option<(usi
                 rest = at + 2;
             }
         }
+        // A bullet's words can be a heading, a quote or a picture, drawn as they are anywhere
+        // else.
+        let mut words_end = r.start + body.len();
+        if bullet.is_some() && rest > at && rest < words_end {
+            let c = &text[rest..words_end];
+            let hashes = c.bytes().take_while(|b| *b == b'#').count();
+            if (1..=6).contains(&hashes) && c[hashes..].starts_with(' ') {
+                // The bullet's mark stays its size, so its dot and words keep their columns.
+                for s in &mut st[rest..r.end] {
+                    s.heading = hashes as u8;
+                }
+                for s in &mut st[rest..rest + hashes + 1] {
+                    s.hide = Hide::Tiny;
+                }
+                rest += hashes + 1;
+            } else if let Some(q) = c.strip_prefix('>') {
+                for s in &mut st[rest..words_end] {
+                    s.quote = true;
+                }
+                st[rest].hide = Hide::Clear;
+                decos.push(Deco::Quote(char_at(rest)));
+                rest += if q.starts_with(' ') { 2 } else { 1 };
+            } else if let Some(src) = image_only(c)
+                && let Some(h) = image_h(src)
+            {
+                for s in &mut st[rest..words_end] {
+                    s.hide = Hide::Tiny;
+                }
+                for s in &mut st[r.clone()] {
+                    s.image_h = h.clamp(1.0, 2000.0) as u16;
+                }
+                decos.push(Deco::Image { at: char_at(rest), src: src.to_string() });
+                rest = words_end;
+            }
+        }
         // A block ID at the end of a bullet, paragraph or quote folds away off the line being
         // edited.
-        let mut words_end = r.start + body.len();
-        if !editing
-            && let Some((before, id)) = rivet_md::block_id(&text[rest.min(words_end)..words_end])
-        {
+        if !editing && let Some((before, id)) = rivet_md::block_id(&text[rest.min(words_end)..words_end]) {
             let id_at = rest + before.len();
             for s in &mut st[id_at..words_end] {
                 s.hide = Hide::Tiny;
@@ -458,6 +602,13 @@ pub fn image_only(line: &str) -> Option<&str> {
     let mid = rest.find("](")?;
     let src = rest[mid + 2..].strip_suffix(')')?;
     (!src.is_empty() && !src.contains(char::is_whitespace) && !rest[..mid].contains(']')).then_some(src)
+}
+
+/// The picture a line shows: a line that's only a picture, or a bullet whose words are one.
+pub fn picture(line: &str) -> Option<&str> {
+    let t = line.trim_start();
+    let words = t.strip_prefix(['-', '*', '+']).and_then(|r| r.strip_prefix(' ')).map(|r| if r.len() >= 4 && r.starts_with('[') && r.as_bytes()[2] == b']' && r.as_bytes()[3] == b' ' { &r[4..] } else { r });
+    image_only(t).or_else(|| words.and_then(image_only))
 }
 
 /// Bold, italics, strikethrough, `code`, links and #tags inside one line.
@@ -736,11 +887,44 @@ mod tests {
         let t = "a\n```rust\nlet x = 1;\n```\nb\n";
         let l = analyze(t, None, None);
         assert!(l.st[2].collapse && l.st[t.find("let").unwrap()].block);
-        assert_eq!(l.blocks, vec![Block { whole: 2..25, inner: 10..21, lang: "rust".into() }]);
+        assert_eq!(l.blocks, vec![Block { whole: 2..25, inner: 10..21, lang: "rust".into(), at: 2, strip: 0 }]);
         // Inside the block, the fences show.
         let l = analyze(t, Some((12, 12)), None);
         assert!(!l.st[2].collapse && l.st[2].marker);
         // snake_case isn't italic.
         assert!(!analyze("a_b_c\n", None, None).st[2].italic);
+    }
+
+    #[test]
+    fn blocks_inside_bullets_draw_like_their_own() {
+        let t = crate::outline::tests::RICH;
+        let l = analyze(t, None, None);
+        // A heading bullet: the heading's size, its marks hidden, its dot drawn.
+        assert_eq!(l.st[t.find("Plan").unwrap()].heading, 2);
+        assert_eq!(l.st[t.find("##").unwrap()].hide, Hide::Tiny);
+        assert!(l.decos.contains(&Deco::Bullet(0)));
+        // A quote bullet: a quote's bar and words.
+        let q = t.find("> said").unwrap();
+        assert!(l.decos.contains(&Deco::Quote(q)) && l.st[q + 2].quote);
+        // Lines under a bullet sit in line with its words, their indent hidden; code keeps
+        // only its own indent.
+        let more = t.find("more").unwrap();
+        assert_eq!((l.st[more].pad, l.st[more - 1].hide), (Pad::Cont(0), Hide::Tiny));
+        assert_eq!(l.st[t.find("A second").unwrap()].pad, Pad::Cont(0));
+        let b = &l.blocks[0];
+        assert_eq!((b.strip, b.at, b.code(t)), (2, t.find("```").unwrap(), "- not a bullet".to_string()));
+        assert_eq!(l.st[t.find("- not").unwrap()].pad, Pad::Cont(0));
+        // A nested bullet's lines go one level further in.
+        let n = "- a\n\t- b\n\t  more of b\n";
+        assert_eq!(analyze(n, None, None).st[n.find("more").unwrap()].pad, Pad::Cont(1));
+        // While edited, a heading bullet keeps its size, and the line under it its column.
+        let e = analyze(t, Some((4, 4)), None);
+        assert_eq!(e.st[t.find("Plan").unwrap()].heading, 2);
+        assert_eq!(analyze(t, Some((more, more)), None).st[more].pad, Pad::Cont(0));
+        // A picture bullet: the picture, in the line of the bullet's words.
+        let p = "- ![shot](a.png)\n";
+        let l = analyze_with(p, None, None, &[], &|_| Some(80.0));
+        assert!(l.decos.contains(&Deco::Image { at: 2, src: "a.png".into() }));
+        assert_eq!(l.st[0].image_h, 80);
     }
 }
