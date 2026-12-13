@@ -1,2 +1,2 @@
-- Typing `[[Note#` lists that note's headings, and `[[Note#^` (or some of a block's words) lists its bullets, paragraphs, quotes, code and tables, matched the way Quick Open matches. Picking a block with no ID gives it one in its note and links it.
+- Typing `[[Note#` lists that note's headings, and `[[Note#^` (or some of a block's words) lists its bullets, paragraphs, quotes, code blocks and tables, matched the way Quick Open matches. Picking a block with no ID gives it one in its note and links it.
 - Shift+Ctrl+L copies a link to the block at the caret. The right-click menu and the Keyboard page show the key.
