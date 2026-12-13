@@ -4,6 +4,16 @@
 
 use rivet_look::a11y::{Access, Role};
 use chrono::Local;
+
+/// The time the clock shows: now, or in checks a fixed time, since the clock's width changes
+/// with the time and the layout with it.
+fn now() -> chrono::DateTime<Local> {
+    #[cfg(test)]
+    if let Some(t) = tests::NOW.with(|t| t.get()) {
+        return t;
+    }
+    Local::now()
+}
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
 use rivet_look::palette::mix;
 
@@ -170,7 +180,7 @@ fn want(b: &Bar, id: &str) -> Option<(f32, bool)> {
             }
             (b.text_w(st.window.clone()).min(360.0) + PAD * 2.0, true)
         }
-        "clock" => (b.p.layout_no_wrap(Local::now().format(&s.clock_format).to_string(), ui_font(13.5), b.fg()).size().x + 22.0, false),
+        "clock" => (b.p.layout_no_wrap(now().format(&s.clock_format).to_string(), ui_font(13.5), b.fg()).size().x + 22.0, false),
         "media" => {
             let md = shown_media(b)?;
             let text = media_text(b, md);
@@ -228,7 +238,7 @@ fn want_down(b: &Bar, id: &str) -> Option<(f32, bool)> {
             }
             (b.text_w(st.window.clone()).min(300.0) + PAD * 2.0, true)
         }
-        "clock" => (clock_lines(&Local::now().format(&s.clock_format).to_string()).len() as f32 * CLOCK_LINE + 10.0, false),
+        "clock" => (clock_lines(&now().format(&s.clock_format).to_string()).len() as f32 * CLOCK_LINE + 10.0, false),
         "media" => (if shown_media(b).is_some() { SLOT } else { return None }, false),
         "system" => (STACK, false),
         "weather" => (if b.m.extra.weather.now.is_some() { STACK } else { SLOT }, false),
@@ -1583,7 +1593,7 @@ fn draw(ui: &mut egui::Ui, b: &mut Bar, id: &str, r: Rect) {
             p.galley(Pos2::new(r.left() + PAD, cy - g.size().y / 2.0), g, weak);
         }
         "clock" => {
-            let now = Local::now();
+            let now = now();
             let resp = b.button(ui, r, id);
             let g = p.layout_no_wrap(now.format(&b.m.s.clock_format).to_string(), ui_font(13.5), fg);
             p.galley(r.center() - g.size() / 2.0, g, fg);
@@ -1880,7 +1890,7 @@ fn draw_down(ui: &mut egui::Ui, b: &mut Bar, id: &str, r: Rect) -> bool {
             p.add(egui::epaint::TextShape::new(at, g, weak).with_angle(std::f32::consts::FRAC_PI_2));
         }
         "clock" => {
-            let now = Local::now();
+            let now = now();
             let resp = b.button(ui, r, id);
             let lines = clock_lines(&now.format(&b.m.s.clock_format).to_string());
             let top = c.y - lines.len() as f32 * CLOCK_LINE / 2.0;
@@ -1936,6 +1946,8 @@ mod tests {
     use crate::panels::GroupSize;
 
     thread_local! {
+        /// The time the clock shows in checks, so the panel is laid out the same at any hour.
+        pub static NOW: std::cell::Cell<Option<chrono::DateTime<Local>>> = const { std::cell::Cell::new(None) };
         /// The items `layout` placed on the last frame drawn, and where.
         pub static PLACED: std::cell::RefCell<Vec<(String, Rect)>> = const { std::cell::RefCell::new(Vec::new()) };
     }
@@ -1978,10 +1990,20 @@ mod tests {
     /// Where each of panel `idx`'s items was drawn, in each state. A Fit panel is measured on one
     /// frame and drawn at that length from the next, as the shell does; each state is drawn until
     /// it asks for no new length (three frames at most).
+    /// The time checks draw the clock at (Monday, December 8, 14:30), unless
+    /// RIVET_SHELL_TEST_CLOCK=YYYY-MM-DD HH:MM says otherwise.
+    fn clock_time() -> chrono::DateTime<Local> {
+        use chrono::TimeZone;
+        let at = std::env::var("RIVET_SHELL_TEST_CLOCK").ok().and_then(|v| chrono::NaiveDateTime::parse_from_str(&v, "%Y-%m-%d %H:%M").ok()).unwrap_or_else(|| chrono::NaiveDate::from_ymd_opt(2026, 12, 8).unwrap().and_hms_opt(14, 30, 0).unwrap());
+        Local.from_local_datetime(&at).earliest().unwrap()
+    }
+
     fn drawn(s: &mut crate::config::Settings, idx: usize, states: &[crate::sys::Status], ids: &[&str]) -> Vec<Vec<Option<Rect>>> {
         use crate::ui::{Extra, Kit, Model};
         let full = Rect::from_min_size(Pos2::ZERO, Vec2::new(1920.0, 60.0));
         let extra = Extra { plugins: ["notes:1", "mail:898", "bookmarks:Links", "ftp:FTP"].iter().map(|p| p.split_once(':').unwrap()).map(|(id, text)| (id.to_string(), crate::plugins::Item { name: id.into(), text: text.into(), ..Default::default() })).collect(), ..Default::default() };
+        // The clock at a fixed time: its width (and so the layout) changes through the day.
+        NOW.with(|t| t.set(Some(clock_time())));
         let ctx = egui::Context::default();
         let mut kit = Kit::new(false);
         let mut out = Vec::new();

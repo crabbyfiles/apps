@@ -164,7 +164,7 @@ pub(super) fn color_blocks(job: &mut LayoutJob, text: &str, colors: &highlight::
 /// Panels behind the code blocks (set into `under`, painted before the text), with the
 /// language at the top right, and a Copy button there while the pointer is on the block.
 pub(super) fn code_panels(ui: &egui::Ui, text: &str, out: &egui::text_edit::TextEditOutput, look: &LiveLook, under: egui::layers::ShapeIdx) -> Vec<(Rect, Hit)> {
-    let l = live::analyze(text, None, None);
+    let l = look.analyze(text, None, None);
     let mut shapes = Vec::new();
     let mut hits = Vec::new();
     if l.blocks.is_empty() {
@@ -176,7 +176,8 @@ pub(super) fn code_panels(ui: &egui::Ui, text: &str, out: &egui::text_edit::Text
     for b in &l.blocks {
         let last = text[b.whole.clone()].trim_end_matches(['\n', '\r']).len();
         let (top, bottom) = (at(b.whole.start), at(b.whole.start + last));
-        let left = out.galley_pos.x - 10.0;
+        // Code under a bullet starts in line with its words.
+        let left = if b.strip > 0 { at(b.at).left() - 10.0 } else { out.galley_pos.x - 10.0 };
         let right = (out.galley_pos.x + out.galley.rect.width() + 10.0).max(out.response.response.rect.right());
         let r = Rect::from_min_max(Pos2::new(left, top.top() - 2.0), Pos2::new(right, bottom.bottom() + 2.0));
         let rounding = rivet_look::theme::r_md();
@@ -184,7 +185,7 @@ pub(super) fn code_panels(ui: &egui::Ui, text: &str, out: &egui::text_edit::Text
         shapes.push(egui::Shape::rect_stroke(r, rounding, Stroke::new(1.0, look.weak.gamma_multiply(0.18)), egui::StrokeKind::Inside));
         let font = rivet_look::fonts::ui_font(11.0);
         let hovered = pointer.is_some_and(|q| r.contains(q));
-        let code = text[b.inner.clone()].trim_end_matches(['\n', '\r']).to_string();
+        let code = b.code(text);
         if hovered && !code.is_empty() {
             let g = p.layout_no_wrap("Copy".into(), font.clone(), look.text);
             let br = Rect::from_min_size(Pos2::new(r.right() - g.size().x - 22.0, r.top() + 3.0), g.size() + Vec2::new(14.0, 6.0));
@@ -210,7 +211,7 @@ impl super::NotesApp {
         let mut out = std::collections::HashMap::new();
         let Some(d) = self.doc.as_ref() else { return out };
         let dir = d.path.parent().map(|p| p.to_path_buf()).unwrap_or_default();
-        let srcs: Vec<String> = d.body.lines().filter_map(live::image_only).filter(|s| !s.contains("://")).map(str::to_string).collect();
+        let srcs: Vec<String> = d.body.lines().filter_map(live::picture).filter(|s| !s.contains("://")).map(str::to_string).collect();
         for src in srcs {
             let path = dir.join(src.replace("%20", " "));
             let tex = self.note_images.entry(path.clone()).or_insert_with(|| rivet_look::icons::load_picture(&path, 1600).map(|img| ctx.load_texture(format!("note-img:{}", path.display()), img, egui::TextureOptions::LINEAR))).clone();
@@ -402,6 +403,9 @@ pub(super) const BULLET_TEXT: f32 = 1.4;
 /// glyphs before them measure.
 fn pad(fonts: &mut egui::epaint::text::FontsView<'_>, text: &str, at: usize, pad: live::Pad, font: &egui::FontId, size: f32) -> f32 {
     use live::Pad;
+    // Marks folded away before the words (a heading's) are measured at the note's size, as
+    // the bullet's own mark is drawn.
+    let font = &if font.size < 1.0 { egui::FontId::new(size, font.family.clone()) } else { font.clone() }; // check-app: allow (the note font the person picked, at the note's size)
     let mut w = |s: &str| s.chars().map(|c| fonts.glyph_width(font, c)).sum::<f32>();
     let level = |d: u8| d as f32 * BULLET_STEP * size;
     let before = |n: usize| text.get(at.saturating_sub(n)..at).unwrap_or("");
@@ -413,6 +417,7 @@ fn pad(fonts: &mut egui::epaint::text::FontsView<'_>, text: &str, at: usize, pad
         Pad::Box(d) => level(d) + BULLET_DOT * size - w(after(3)) / 2.0,
         Pad::DotText => (BULLET_TEXT - BULLET_DOT) * size - w(before(2).get(..1).unwrap_or("")) / 2.0 - w(" "),
         Pad::BoxText => (BULLET_TEXT - BULLET_DOT) * size - w(before(4).get(..3).unwrap_or("")) / 2.0 - w(" "),
+        Pad::Cont(d) => level(d) + BULLET_TEXT * size,
     };
     room.max(0.0)
 }
@@ -517,7 +522,8 @@ pub(super) fn decorate(ui: &egui::Ui, text: &str, raw: Option<(usize, usize)>, h
         match *d {
             Deco::Bullet(c) => {
                 let (a, b) = (at(c), at(c + 1));
-                let y = a.center().y;
+                // Beside a picture, the dot sits by its top.
+                let y = if a.height() > look.size * 4.0 { a.top() + 6.0 + look.size * 0.65 } else { a.center().y };
                 let centre = Pos2::new((a.left() + b.left()) / 2.0, y);
                 // A folded bullet wears a ring (what's under it is hidden).
                 if l.decos.iter().any(|d| matches!(d, Deco::Fold { at, folded: true, .. } if *at == c)) {
@@ -587,7 +593,9 @@ pub(super) fn decorate(ui: &egui::Ui, text: &str, raw: Option<(usize, usize)>, h
             Deco::Image { at: c, ref src } => {
                 if let Some((tex, size)) = look.images.get(src) {
                     let a = at(c);
-                    let r = Rect::from_min_size(Pos2::new(out.galley_pos.x, a.top() + 6.0), *size);
+                    // Pictures under a bullet start in line with its words, and fit beside it.
+                    let room = (out.text_clip_rect.right() - a.left()).max(40.0);
+                    let r = Rect::from_min_size(Pos2::new(a.left(), a.top() + 6.0), *size * (room / size.x).min(1.0));
                     p.add(egui::Shape::image(tex.id(), r, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE));
                     p.rect_stroke(r, rivet_look::theme::r_sm(), Stroke::new(1.0, look.weak.gamma_multiply(0.2)), egui::StrokeKind::Outside);
                 }

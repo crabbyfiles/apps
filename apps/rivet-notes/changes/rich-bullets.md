@@ -1,0 +1,3 @@
+- A journal bullet can hold most blocks, as a Markdown list item can: its words can be a heading (`- ## Monday`), a todo, a quote or a picture, and under it go more paragraphs, a code block, a quote, a picture or a table. Live mode and the reading view draw them lined up with the bullet's words, and folding, zooming, Tab, Shift+Tab, the move keys and block links take them along.
+- On a bullet's words the slash menu offers a heading, todo or quote for the bullet itself, and a paragraph, code block or table under it, instead of lists.
+- Enter on a line under a bullet starts the next line in the same column.

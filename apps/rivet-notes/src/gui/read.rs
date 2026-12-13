@@ -244,7 +244,7 @@ impl Pen<'_> {
             Block::List(items) => {
                 for it in items {
                     // An empty item is a bullet still to be written: nothing to show.
-                    if it.text.trim().is_empty() && it.task.is_none() && it.sign.is_none() && it.number.is_none() {
+                    if it.text.trim().is_empty() && it.task.is_none() && it.sign.is_none() && it.number.is_none() && it.more.is_empty() {
                         continue;
                     }
                     let folded = match self.folded.get_mut(it.text.trim()) {
@@ -314,11 +314,26 @@ impl Pen<'_> {
                         let r = ui.vertical(|ui| {
                             ui.set_max_width((ui.available_width() - pills_w).max(80.0));
                             let fg = self.fg;
-                            if done || faint {
+                            if done || faint || it.quote {
                                 self.fg = self.weak;
+                            } else if it.heading > 0 {
+                                self.fg = self.strong;
                             }
-                            let text = if done { format!("~~{words}~~") } else { words.clone() };
-                            self.line(ui, &text, 1.0);
+                            // A heading's words at its size; a quote's beside its bar.
+                            let scale = if it.heading > 0 { [1.9, 1.5, 1.25, 1.1, 1.0, 0.92][(it.heading as usize - 1).min(5)] } else { 1.0 };
+                            let text = match (done, it.heading > 0) {
+                                (true, _) => format!("~~{words}~~"),
+                                (false, true) => format!("**{words}**"),
+                                (false, false) if it.quote => format!("*{words}*"),
+                                _ => words.clone(),
+                            };
+                            if it.quote {
+                                let q = egui::Frame::NONE.inner_margin(egui::Margin { left: 12, ..Default::default() }).show(ui, |ui| self.line(ui, &text, scale));
+                                let rr = q.response.rect;
+                                ui.painter().rect_filled(Rect::from_min_size(rr.min, Vec2::new(3.0, rr.height())), r_xs(), self.accent.gamma_multiply(0.7));
+                            } else {
+                                self.line(ui, &text, scale);
+                            }
                             self.fg = fg;
                         });
                         if let Some(t) = sup {
@@ -332,6 +347,20 @@ impl Pen<'_> {
                             }
                         }
                     });
+                    // What's written under it (more paragraphs, code, quotes, tables), in line
+                    // with its words.
+                    if !it.more.is_empty() {
+                        use super::live_edit::{BULLET_STEP, BULLET_TEXT};
+                        let inset = (it.depth as f32 * BULLET_STEP + BULLET_TEXT) * self.size;
+                        ui.add_space(4.0);
+                        ui.horizontal_top(|ui| {
+                            ui.add_space(inset);
+                            ui.vertical(|ui| {
+                                ui.set_width((ui.available_width()).max(80.0));
+                                self.blocks(ui, &it.more);
+                            });
+                        });
+                    }
                     ui.add_space(2.0);
                 }
                 ui.add_space(8.0);
@@ -462,7 +491,10 @@ impl NotesApp {
         let mut folded: HashMap<String, usize> = HashMap::new();
         for (b, k) in all.iter().zip(&keys) {
             if b.children && !hidden.get(b.line).copied().unwrap_or(false) && super::journal::fold_of(&folds, k, b.collapsed) {
-                *folded.entry(crate::outline::words(lines[b.line], b).to_string()).or_default() += 1;
+                // As the reading view has its words: without a heading's or quote's mark.
+                let w = crate::outline::words(lines[b.line], b);
+                let w = w.strip_prefix("> ").unwrap_or(if crate::live::heading_level(w) > 0 { w.trim_start_matches('#').trim() } else { w });
+                *folded.entry(w.to_string()).or_default() += 1;
             }
         }
         // Zoomed into a bullet: its words are the title, and what's under it the page.

@@ -10,10 +10,16 @@ pub enum Block {
     Heading(u8, String),
     /// Lines of one paragraph; `true` after a line that ends in a hard break.
     Para(Vec<(String, bool)>),
-    Code { lang: String, text: String },
+    Code {
+        lang: String,
+        text: String,
+    },
     Quote(Vec<Block>),
     List(Vec<Item>),
-    Table { head: Vec<String>, rows: Vec<Vec<String>> },
+    Table {
+        head: Vec<String>,
+        rows: Vec<Vec<String>>,
+    },
     Rule,
 }
 
@@ -31,6 +37,13 @@ pub struct Item {
     /// Its block ID, from a ` ^id` at the end of the line (taken out of `text`).
     pub id: Option<String>,
     pub text: String,
+    /// Its first line is a heading (`- ## Title`): the level, else 0.
+    pub heading: u8,
+    /// Its first line is a quote (`- > words`).
+    pub quote: bool,
+    /// The blocks written under its first paragraph, at its indent: more paragraphs, code,
+    /// quotes, pictures, tables.
+    pub more: Vec<Block>,
 }
 
 /// Bullet-journal signifiers besides tasks, written as the alternate check boxes Obsidian's
@@ -130,7 +143,10 @@ pub enum Inline {
     /// Text, where it goes (a URL, a path, or a note's name for `[[wiki links]]`), style.
     Link(String, String, Style),
     Tag(String),
-    Image { alt: String, src: String },
+    Image {
+        alt: String,
+        src: String,
+    },
 }
 
 fn fence(line: &str) -> Option<&str> {
@@ -141,11 +157,7 @@ fn fence(line: &str) -> Option<&str> {
 fn heading(line: &str) -> Option<(u8, String)> {
     let t = line.trim_start();
     let n = t.chars().take_while(|c| *c == '#').count();
-    if (1..=6).contains(&n) && (t.len() == n || t[n..].starts_with(' ')) {
-        Some((n as u8, t[n..].trim().trim_end_matches('#').trim().to_string()))
-    } else {
-        None
-    }
+    if (1..=6).contains(&n) && (t.len() == n || t[n..].starts_with(' ')) { Some((n as u8, t[n..].trim().trim_end_matches('#').trim().to_string())) } else { None }
 }
 
 fn is_rule(line: &str) -> bool {
@@ -182,6 +194,52 @@ fn table_cells(line: &str) -> Vec<String> {
 fn is_table_rule(line: &str) -> bool {
     let cells = table_cells(line);
     !cells.is_empty() && line.contains('-') && cells.iter().all(|c| !c.is_empty() && c.chars().all(|ch| matches!(ch, '-' | ':')))
+}
+
+/// A line with up to `cols` columns of its indent taken off.
+fn dedent(line: &str, cols: usize) -> &str {
+    let mut w = 0;
+    for (k, c) in line.char_indices() {
+        if w >= cols {
+            return &line[k..];
+        }
+        match c {
+            ' ' => w += 1,
+            '\t' => w = (w / 4 + 1) * 4,
+            _ => return &line[k..],
+        }
+    }
+    ""
+}
+
+/// Does this line start a block of its own (rather than go on with a paragraph)?
+fn starts_block(line: &str) -> bool {
+    let t = line.trim_start();
+    fence(line).is_some() || heading(line).is_some() || t.starts_with(['>', '|']) || (t.starts_with("![") && t.trim_end().ends_with(')')) || block_id(t).is_some_and(|(b, _)| b.is_empty())
+}
+
+/// The lines written under an item, taken in: the ones right under its first line go on
+/// with its words (as before), the rest are its blocks.
+fn fill(item: &mut Item, under: &[&str], col: usize) {
+    let lines: Vec<&str> = under.iter().filter(|l| !is_property(l)).map(|l| dedent(l, col)).collect();
+    let mut k = 0;
+    if item.heading == 0 {
+        while k < lines.len() && !lines[k].trim().is_empty() && !starts_block(lines[k]) {
+            let t = lines[k].trim();
+            let t = block_id(t).map(|(b, _)| b).unwrap_or(t);
+            if item.id.is_none()
+                && let Some((_, id)) = block_id(lines[k])
+            {
+                item.id = Some(id.to_string());
+            }
+            item.text.push(' ');
+            item.text.push_str(t);
+            k += 1;
+        }
+    }
+    if k < lines.len() {
+        item.more = parse(&lines[k..].join("\n"));
+    }
 }
 
 /// The blocks of a Markdown text.
@@ -244,18 +302,52 @@ pub fn parse(text: &str) -> Vec<Block> {
         if list_item(line).is_some() && (para.is_empty() || interrupts) {
             flush(&mut para, &mut out);
             let mut items: Vec<Item> = Vec::new();
+            // The lines under the last item (blank ones included), and the column its words
+            // start at: what's indented under it is its own content.
+            let mut under: Vec<&str> = Vec::new();
+            let mut col = 0;
             // The indents of the items above that are still open, outermost first: an item's
             // depth is how many of them it sits inside, whatever the indent unit is.
             let mut open: Vec<usize> = Vec::new();
             while i < lines.len() {
                 let l = lines[i];
+                if l.trim().is_empty() {
+                    // A blank line goes on when what follows is indented under the list.
+                    match lines[i + 1..].iter().find(|x| !x.trim().is_empty()) {
+                        Some(x) if x.starts_with([' ', '\t']) && !items.is_empty() => under.push(l),
+                        _ => break,
+                    }
+                    i += 1;
+                    continue;
+                }
+                if let Some(f) = fence(l).map(|_| &l.trim_start()[..3])
+                    && l.starts_with([' ', '\t'])
+                    && !items.is_empty()
+                {
+                    // Code under an item: its lines are the item's, whatever they look like.
+                    under.push(l);
+                    i += 1;
+                    while i < lines.len() {
+                        under.push(lines[i]);
+                        i += 1;
+                        if lines[i - 1].trim_start().starts_with(f) {
+                            break;
+                        }
+                    }
+                    continue;
+                }
                 if let Some((_, number, rest)) = list_item(l) {
+                    if let Some(last) = items.last_mut() {
+                        fill(last, &under, col);
+                    }
+                    under.clear();
                     let indent = indent_width(l);
                     while open.last().is_some_and(|&o| o >= indent) {
                         open.pop();
                     }
                     let depth = open.len();
                     open.push(indent);
+                    col = indent + (l.trim_start().len() - rest.len());
                     let b = rest.as_bytes();
                     let boxed = b.len() >= 3 && b[0] == b'[' && b[2] == b']' && (b.len() == 3 || b[3] == b' ') && b[1].is_ascii();
                     let mark = if boxed { Some(b[1] as char) } else { None };
@@ -271,20 +363,21 @@ pub fn parse(text: &str) -> Vec<Block> {
                         Some((t, id)) => (t, Some(id.to_string())),
                         None => (text, None),
                     };
-                    items.push(Item { depth, number, task, doing, sign, id, text: text.trim().to_string() });
-                } else if !l.trim().is_empty()
-                    && l.starts_with([' ', '\t'])
-                    && let Some(last) = items.last_mut()
-                {
-                    // A continuation line of the item above; Logseq's property lines are left out.
-                    if !is_property(l) {
-                        last.text.push(' ');
-                        last.text.push_str(l.trim());
-                    }
+                    let (heading, quote, text) = match (heading(text), text.trim_start().strip_prefix('>')) {
+                        (Some((n, t)), _) => (n, false, t),
+                        (None, Some(q)) => (0, true, q.trim().to_string()),
+                        _ => (0, false, text.trim().to_string()),
+                    };
+                    items.push(Item { depth, number, task, doing, sign, id, text, heading, quote, more: Vec::new() });
+                } else if l.starts_with([' ', '\t']) && !items.is_empty() {
+                    under.push(l);
                 } else {
                     break;
                 }
                 i += 1;
+            }
+            if let Some(last) = items.last_mut() {
+                fill(last, &under, col);
             }
             out.push(Block::List(items));
             continue;
@@ -372,7 +465,8 @@ pub fn inlines(s: &str) -> Vec<Inline> {
                 continue;
             }
             // [[wiki link]] or [[target|label]]
-            if !image && r.starts_with("[[")
+            if !image
+                && r.starts_with("[[")
                 && let Some(end) = r.find("]]")
             {
                 let inner = &r[2..end];
@@ -492,6 +586,30 @@ mod tests {
         assert_eq!(b[0], Block::Para(vec![("Some words".into(), false)]));
         assert_eq!(b[1], Block::Quote(vec![Block::Para(vec![("said".into(), false)])]));
         assert_eq!(b.len(), 3);
+    }
+
+    #[test]
+    fn blocks_inside_list_items() {
+        // A heading, a quote, a todo, a picture, and blocks written under items, as
+        // CommonMark reads them: tabs or spaces, the item's own words first.
+        let md = "- ## Plan ^h1\n  - [ ] call\n- > said so\n- ![shot](a.png)\n- words\n  more words\n\n  A second paragraph.\n\n  ```rust\n  fn x() {\n      - not an item\n  }\n  ```\n\n  | A | B |\n  | - | - |\n  | 1 | 2 |\n\n  > quoted under it\n\t- [x] child\n\t\t```\n\t\tcode in a tab list\n\t\t```\n- last\n\nAfter.\n";
+        let b = parse(md);
+        let Block::List(items) = &b[0] else { panic!("{b:?}") };
+        assert_eq!(b[1], Block::Para(vec![("After.".into(), false)]));
+        let brief: Vec<_> = items.iter().map(|i| (i.depth, i.heading, i.quote, i.task, i.text.as_str())).collect();
+        assert_eq!(brief, [(0, 2, false, None, "Plan"), (1, 0, false, Some(false), "call"), (0, 0, true, None, "said so"), (0, 0, false, None, "![shot](a.png)"), (0, 0, false, None, "words more words"), (1, 0, false, Some(true), "child"), (0, 0, false, None, "last")]);
+        assert_eq!(items[0].id.as_deref(), Some("h1"));
+        assert_eq!(
+            items[4].more,
+            vec![
+                Block::Para(vec![("A second paragraph.".into(), false)]),
+                Block::Code { lang: "rust".into(), text: "fn x() {\n    - not an item\n}".into() },
+                Block::Table { head: vec!["A".into(), "B".into()], rows: vec![vec!["1".into(), "2".into()]] },
+                Block::Quote(vec![Block::Para(vec![("quoted under it".into(), false)])]),
+            ]
+        );
+        assert_eq!(items[5].more, vec![Block::Code { lang: String::new(), text: "code in a tab list".into() }]);
+        assert!(items.iter().enumerate().all(|(k, i)| k == 4 || k == 5 || i.more.is_empty()));
     }
 
     #[test]
