@@ -118,6 +118,7 @@ const KEYS: [(&str, &[(&str, &str)]); 4] = [
             ("Zoom out one level", "Esc"),
             ("Zoom all the way out", "Ctrl+Esc (or Shift+Esc)"),
             ("Back / forward through notes and zooms", "Ctrl+[ / Ctrl+]"),
+            ("Copy a link to the block at the caret", "Shift+Ctrl+L"),
         ],
     ),
     ("Formatting", &[]),

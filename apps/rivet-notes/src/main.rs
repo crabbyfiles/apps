@@ -16,6 +16,7 @@ mod render;
 mod settings;
 mod shell;
 mod slash;
+mod targets;
 mod tasks;
 mod templates;
 mod vault;

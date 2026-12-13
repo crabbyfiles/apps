@@ -579,6 +579,8 @@ impl NotesApp {
         let mut title_commit: Option<String> = None;
         let mut follow: Option<(String, Option<String>, bool)> = None;
         let mut bullet_act: Option<BulletAct> = None;
+        // A link picked from the list gave a block in another note an ID.
+        let mut wrote_other = false;
         let daily_on = self.s.daily_notes;
         let show_crumbs = self.s.show_breadcrumbs;
         let memories = vault::is_rivet_memories(&vault);
@@ -799,6 +801,15 @@ impl NotesApp {
             let body_id = egui::Id::unique("note-body");
             let focused = ctx.memory(|m| m.has_focus(body_id));
             let start = journal_key || (focused && ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers { shift: true, ..egui::Modifiers::COMMAND }, Key::J))));
+            // Shift+Ctrl+L: a link to the block at the caret.
+            if focused && ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers { shift: true, ..egui::Modifiers::COMMAND }, Key::L))) {
+                let c = egui::TextEdit::load_state(&ctx, body_id).and_then(|s| s.cursor.char_range()).map(|r| r.primary.index.0).unwrap_or(0);
+                let line = d.body[..super::journal::byte_of(&d.body, c)].matches('\n').count();
+                match crate::outline::block_at(&d.body, line) {
+                    Some(b) => bullet_act = Some(BulletAct::Link(if b.kind == crate::outline::Kind::Item { line } else { b.first }, false)),
+                    None => self.note_msg = Some(("There's no block here to link to.".into(), false)),
+                }
+            }
             if start {
                 let mut state = egui::TextEdit::load_state(&ctx, body_id).unwrap_or_default();
                 let len = d.body.chars().count();
@@ -816,7 +827,7 @@ impl NotesApp {
             let caret = if focused { egui::TextEdit::load_state(&ctx, body_id).and_then(|s| s.cursor.char_range()).map(|r| super::journal::byte_of(&d.body, r.primary.index.0)) } else { None };
             let suggesting = caret.is_some_and(|c| {
                 crate::slash::typing(&d.body, c).is_some_and(|(at, q)| self.slash_hide != Some(at) && !crate::slash::matches_in(&q, todos_on, crate::slash::bullet_at(&d.body, at).is_some()).is_empty())
-                    || crate::links::typing_link(&d.body, c).is_some_and(|(at, typed)| self.link_hide != Some(at) && !link_suggestions(&self.notes, &d.path, &typed).is_empty())
+                    || link_suggest(&self.notes, &d.path, &d.body, c).is_some_and(|(at, s)| self.link_hide != Some(at) && !s.is_empty())
             });
             if focused && !suggesting && self.task_pop.is_none() && super::journal::keys(&ctx, body_id, &mut d.body, &mut self.folds, &d.path, live_on, zoom) {
                 changed = true;
@@ -956,30 +967,28 @@ impl NotesApp {
                     // suggestion from last frame goes in now.
                     let focused_now = ctx.memory(|m| m.has_focus(body_id));
                     let caret = if focused_now { egui::TextEdit::load_state(&ctx, body_id).and_then(|s| s.cursor.char_range()).map(|r| d.body.char_indices().nth(r.primary.index.0).map(|(b, _)| b).unwrap_or(d.body.len())) } else { None };
-                    let mut accept: Option<(usize, usize, String)> = self.link_pending.take();
+                    let mut accept: Option<(usize, usize, Sugg)> = self.link_pending.take();
                     if accept.is_none()
                         && let Some(c) = caret
-                        && let Some((start, typed)) = crate::links::typing_link(&d.body, c)
+                        && let Some((start, sugg)) = link_suggest(&self.notes, &d.path, &d.body, c)
                         && self.link_hide != Some(start)
+                        && !sugg.is_empty()
                     {
-                        let sugg = link_suggestions(&self.notes, &d.path, &typed);
-                        if !sugg.is_empty() {
-                            let n = sugg.len();
-                            let (up, down, enter, esc) = ctx.input_mut(|i| {
-                                (i.consume_key(egui::Modifiers::NONE, Key::ArrowUp), i.consume_key(egui::Modifiers::NONE, Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, Key::Enter) || i.consume_key(egui::Modifiers::NONE, Key::Tab), i.consume_key(egui::Modifiers::NONE, Key::Escape))
-                            });
-                            if down {
-                                self.link_sel = (self.link_sel + 1) % n;
-                            }
-                            if up {
-                                self.link_sel = (self.link_sel + n - 1) % n;
-                            }
-                            if esc {
-                                self.link_hide = Some(start);
-                            }
-                            if enter {
-                                accept = Some((start, c, sugg[self.link_sel.min(n - 1)].clone()));
-                            }
+                        let n = sugg.len();
+                        let (up, down, enter, esc) = ctx.input_mut(|i| {
+                            (i.consume_key(egui::Modifiers::NONE, Key::ArrowUp), i.consume_key(egui::Modifiers::NONE, Key::ArrowDown), i.consume_key(egui::Modifiers::NONE, Key::Enter) || i.consume_key(egui::Modifiers::NONE, Key::Tab), i.consume_key(egui::Modifiers::NONE, Key::Escape))
+                        });
+                        if down {
+                            self.link_sel = (self.link_sel + 1) % n;
+                        }
+                        if up {
+                            self.link_sel = (self.link_sel + n - 1) % n;
+                        }
+                        if esc {
+                            self.link_hide = Some(start);
+                        }
+                        if enter {
+                            accept = Some((start, c, sugg[self.link_sel.min(n - 1)].clone()));
                         }
                     }
                     // The slash menu: keys first too, and a clicked item from last frame goes in now.
@@ -1027,12 +1036,50 @@ impl NotesApp {
                         self.slash_sel = 0;
                         changed = true;
                     }
-                    if let Some((start, end, name)) = accept
+                    if let Some((mut start, mut end, pick)) = accept
                         && start <= end
                         && end <= d.body.len()
                         && d.body.is_char_boundary(start)
                         && d.body.is_char_boundary(end)
                     {
+                        // A heading or block: what goes after `#`. A block with no ID gets one
+                        // in its note first (in this note, before the link goes in).
+                        let name = match pick.to {
+                            SuggTo::Note(name) => name,
+                            SuggTo::Target { section: Some(s), .. } => s,
+                            SuggTo::Target { note, line, section: None } => {
+                                let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_nanos() as u64).unwrap_or(7) ^ line as u64;
+                                if note == d.path {
+                                    match crate::outline::ensure_block_id(&d.body, line, seed) {
+                                        Some((t, id)) => {
+                                            let at = d.body.bytes().zip(t.bytes()).position(|(a, b)| a != b).unwrap_or(d.body.len());
+                                            if at <= start {
+                                                let k = t.len() - d.body.len();
+                                                (start, end) = (start + k, end + k);
+                                            }
+                                            let moves = crate::outline::follow_folds(&d.body, &t, &self.folds.folded_keys(&d.path));
+                                            self.folds.rekey(&d.path, &moves);
+                                            d.body = t;
+                                            format!("^{id}")
+                                        }
+                                        None => String::new(),
+                                    }
+                                } else {
+                                    let written = std::fs::read_to_string(&note).ok().and_then(|text| crate::targets::with_id(&text, line, seed)).and_then(|(t, sec)| {
+                                        let tmp = note.with_extension("md.rivet-tmp");
+                                        std::fs::write(&tmp, &t).and_then(|_| std::fs::rename(&tmp, &note)).ok().map(|_| sec)
+                                    });
+                                    wrote_other = true;
+                                    match written {
+                                        Some(sec) => sec,
+                                        None => {
+                                            self.note_msg = Some(("Couldn't add a block ID to that note. Check that you can write to it.".into(), true));
+                                            String::new()
+                                        }
+                                    }
+                                }
+                            }
+                        };
                         // The name, then `]]` (unless it's already there).
                         let closed = d.body[end..].starts_with("]]");
                         d.body.replace_range(start..end, &if closed { name.clone() } else { format!("{name}]]") });
@@ -1151,13 +1198,12 @@ impl NotesApp {
                     let caret_after = out.cursor_range.filter(|_| ctx.memory(|m| m.has_focus(body_id))).map(|r| r.primary);
                     if let Some(cc) = caret_after {
                         let c = d.body.char_indices().nth(cc.index.0).map(|(b, _)| b).unwrap_or(d.body.len());
-                        match crate::links::typing_link(&d.body, c) {
-                            Some((start, typed)) if self.link_hide != Some(start) => {
-                                let sugg = link_suggestions(&self.notes, &d.path, &typed);
+                        match link_suggest(&self.notes, &d.path, &d.body, c) {
+                            Some((start, sugg)) if self.link_hide != Some(start) => {
                                 if !sugg.is_empty() {
                                     let at = out.galley.pos_from_cursor(cc).translate(out.galley_pos.to_vec2());
-                                    if let Some(name) = link_popup(&ctx, at.left_bottom() + Vec2::new(0.0, 4.0), &sugg, &mut self.link_sel) {
-                                        self.link_pending = Some((start, c, name));
+                                    if let Some(pick) = link_popup(&ctx, at.left_bottom() + Vec2::new(0.0, 4.0), &sugg, &mut self.link_sel) {
+                                        self.link_pending = Some((start, c, pick));
                                         ctx.request_repaint();
                                     }
                                 }
@@ -1407,7 +1453,7 @@ impl NotesApp {
                         if let Some(k) = menu_block {
                             m.separator();
                             let heading = k.kind == crate::outline::Kind::Heading;
-                            if m.item(if heading { "Copy Heading Link" } else { "Copy Block Link" }, "", true) {
+                            if m.item(if heading { "Copy Heading Link" } else { "Copy Block Link" }, "Shift+Ctrl+L", true) {
                                 bullet_act = Some(BulletAct::Link(k.first, false));
                             }
                             if m.item("Copy File Link", "", true) {
@@ -1419,7 +1465,7 @@ impl NotesApp {
                             if m.item("Zoom In", "Alt+Right", Some(b.line) != zoom) {
                                 zoom_act = Some(ZoomAct::To(Some(b.line)));
                             }
-                            if m.item("Copy Bullet Link", "", true) {
+                            if m.item("Copy Bullet Link", "Shift+Ctrl+L", true) {
                                 bullet_act = Some(BulletAct::Link(b.line, false));
                             }
                             if m.item("Copy File Link", "", true) {
@@ -1481,6 +1527,9 @@ impl NotesApp {
         }
         if let Some(t) = title_commit {
             self.retitle(&t);
+        }
+        if wrote_other {
+            self.rescan();
         }
         if todos_on {
             self.task_popover(&ctx);
@@ -1830,6 +1879,59 @@ fn drag_and_drop(ui: &egui::Ui, resp: &egui::Response, rect: Rect, me: &Path, na
     false
 }
 
+/// A row of the list under the caret while a link is typed.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Sugg {
+    pub label: String,
+    /// What it is (a heading, bullet, paragraph…), beside it; empty for a note.
+    pub kind: &'static str,
+    pub to: SuggTo,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum SuggTo {
+    /// A note, by the name links use.
+    Note(String),
+    /// A heading or block of `note`, on body line `line`; `section` is what goes after `#`,
+    /// None for a block with no ID yet.
+    Target { note: PathBuf, line: usize, section: Option<String> },
+}
+
+thread_local! {
+    /// The last note read for its headings and blocks, with when it changed on disk.
+    static READ: std::cell::RefCell<Option<(PathBuf, Option<std::time::SystemTime>, String)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// A note's body (after its properties) as it is on disk, read once while it doesn't change.
+fn note_body(path: &Path) -> Option<String> {
+    let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    READ.with(|r| {
+        if let Some((p, m, t)) = r.borrow().as_ref()
+            && p == path
+            && *m == modified
+        {
+            return Some(t.clone());
+        }
+        let text = std::fs::read_to_string(path).ok()?;
+        let body = crate::vault::split(&text).1.to_string();
+        *r.borrow_mut() = Some((path.to_path_buf(), modified, body.clone()));
+        Some(body)
+    })
+}
+
+/// What to offer at the caret while a link is typed: notes after `[[`, and a note's headings
+/// and blocks after `[[Note#`. Where what's typed starts, and the rows.
+fn link_suggest(notes: &[Note], open: &Path, body: &str, caret: usize) -> Option<(usize, Vec<Sugg>)> {
+    if let Some((start, typed)) = crate::links::typing_link(body, caret) {
+        return Some((start, link_suggestions(notes, open, &typed).into_iter().map(|n| Sugg { label: n.clone(), kind: "", to: SuggTo::Note(n) }).collect()));
+    }
+    let (start, name, typed) = crate::targets::typing(body, caret)?;
+    let note = crate::vault::resolve(notes, open, &name)?.path.clone();
+    let text = if note == open { body.to_string() } else { note_body(&note)? };
+    let rows = crate::targets::find(&text, &typed).into_iter().map(|t| Sugg { label: t.label, kind: t.kind, to: SuggTo::Target { note: note.clone(), line: t.line, section: t.section } }).collect();
+    Some((start, rows))
+}
+
 /// Notes to offer after `[[`, best first (the open note left out): their names as links use them.
 fn link_suggestions(notes: &[Note], open: &Path, typed: &str) -> Vec<String> {
     let typed = typed.trim();
@@ -1889,30 +1991,45 @@ fn slash_popup(ctx: &egui::Context, pos: Pos2, items: &[&crate::slash::Item], se
     picked
 }
 
-/// The list of note suggestions at `pos`. Returns the one clicked.
-fn link_popup(ctx: &egui::Context, pos: Pos2, sugg: &[String], sel: &mut usize) -> Option<String> {
+/// The list of suggestions at `pos`: notes, or a note's headings and blocks. Returns the one
+/// clicked.
+fn link_popup(ctx: &egui::Context, pos: Pos2, sugg: &[Sugg], sel: &mut usize) -> Option<Sugg> {
     *sel = (*sel).min(sugg.len().saturating_sub(1));
     let mut picked = None;
+    let wide = sugg.iter().any(|s| !s.kind.is_empty());
+    let w = if wide { 340.0 } else { 260.0 };
     egui::Area::new(egui::Id::unique("link-suggestions")).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
         egui::Frame::popup(ui.style()).corner_radius(r_md()).inner_margin(egui::Margin::same(4)).show(ui, |ui| {
-            ui.set_width(260.0);
+            ui.set_width(w);
             let v = ui.visuals().clone();
-            for (i, name) in sugg.iter().enumerate() {
-                let (r, resp) = ui.allocate_exact_size(Vec2::new(260.0, 26.0), Sense::click());
-                let resp = resp.role(Role::ListBoxOption, name.as_str()).selected(i == *sel);
-                if resp.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO) {
-                    *sel = i;
+            egui::ScrollArea::vertical().max_height(26.0 * 10.0).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                for (i, s) in sugg.iter().enumerate() {
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
+                    let name = if s.kind.is_empty() { s.label.clone() } else { format!("{}, {}", s.label, s.kind) };
+                    let resp = resp.role(Role::ListBoxOption, name).selected(i == *sel);
+                    if resp.hovered() && ui.input(|i| i.pointer.delta() != Vec2::ZERO) {
+                        *sel = i;
+                    }
+                    if i == *sel {
+                        let (fill, stroke) = selected_tile(&v, v.window_fill);
+                        ui.painter().rect_filled(r, r_sm(), fill);
+                        ui.painter().rect_stroke(r, r_sm(), stroke, egui::StrokeKind::Inside);
+                        ui.scroll_to_rect(r, None);
+                    }
+                    // What it is at the right, faintly; its words fill the rest.
+                    let kind_w = if s.kind.is_empty() { 0.0 } else { 76.0 };
+                    if !s.kind.is_empty() {
+                        ui.painter().text(r.right_center() - Vec2::new(10.0, 0.0), Align2::RIGHT_CENTER, s.kind, fonts::ui_font(11.5), v.weak_text_color());
+                    }
+                    let words = Rect::from_min_max(r.min, Pos2::new(r.right() - kind_w, r.bottom())).shrink(4.0);
+                    let strong = s.kind == "Heading";
+                    ui.painter().with_clip_rect(words).text(r.left_center() + Vec2::new(10.0, 0.0), Align2::LEFT_CENTER, &s.label, fonts::ui_font(13.0), if strong { v.strong_text_color() } else { v.text_color() });
+                    if resp.clicked() {
+                        picked = Some(s.clone());
+                    }
                 }
-                if i == *sel {
-                    let (fill, stroke) = selected_tile(&v, v.window_fill);
-                    ui.painter().rect_filled(r, r_sm(), fill);
-                    ui.painter().rect_stroke(r, r_sm(), stroke, egui::StrokeKind::Inside);
-                }
-                ui.painter().with_clip_rect(r.shrink(4.0)).text(r.left_center() + Vec2::new(10.0, 0.0), Align2::LEFT_CENTER, name, fonts::ui_font(13.0), v.text_color());
-                if resp.clicked() {
-                    picked = Some(name.clone());
-                }
-            }
+            });
             ui.add_space(2.0);
             ui.label(egui::RichText::new("Enter or Tab to link  ·  Esc to hide").size(11.0).color(v.weak_text_color()));
         });
@@ -2879,6 +2996,81 @@ mod tests {
         type_text(&mut e, " /h2");
         key(&mut e, egui::Key::Enter, egui::Modifiers::NONE);
         assert!(e.text().ends_with("- ## last\n"), "{}", e.text());
+    }
+
+    #[test]
+    fn typing_a_link_lists_a_notes_headings_and_blocks_and_picking_one_links_it() {
+        let mut e = Editor::new("complete", "See \n");
+        let day = e.app.doc.as_ref().unwrap().path.with_file_name("Day.md");
+        let day_text = "---\ntags: [daily]\n---\n# Day\n\n## Standup\n\n- Ship the fold fix ^k3x9qa\n- Call the bank\n\nLunch ran long.\n";
+        std::fs::write(&day, day_text).unwrap();
+        e.app.s.live_mode = true;
+        e.app.rescan();
+        e.settle();
+        let rows = |e: &Editor| {
+            let d = e.app.doc.as_ref().unwrap();
+            let c = super::super::journal::byte_of(&d.body, caret(e));
+            super::link_suggest(&e.app.notes, &d.path, &d.body, c).map(|(_, v)| v.into_iter().map(|s| (s.label, s.kind)).collect::<Vec<_>>()).unwrap_or_default()
+        };
+        // `[[Day#`: its headings.
+        e.select(4, 4);
+        type_text(&mut e, "[[Day#");
+        assert_eq!(rows(&e), [("Day".to_string(), "Heading"), ("Standup".into(), "Heading")]);
+        // `^`: its blocks and bullets; words narrow them through the quick matcher.
+        type_text(&mut e, "^");
+        assert_eq!(rows(&e).len(), 3);
+        type_text(&mut e, "clbnk");
+        assert_eq!(rows(&e)[0], ("Call the bank".to_string(), "Bullet"));
+        // Enter picks it: the bullet gets an ID in Day.md (only now), the link goes in here.
+        key(&mut e, egui::Key::Enter, egui::Modifiers::NONE);
+        let written = std::fs::read_to_string(&day).unwrap();
+        let id = written.split("- Call the bank ^").nth(1).and_then(|r| r.split('\n').next()).expect("no ID in Day.md").to_string();
+        assert_eq!(written, day_text.replace("- Call the bank\n", &format!("- Call the bank ^{id}\n")));
+        assert_eq!(e.text(), format!("See [[Day#^{id}]]\n"));
+        assert_eq!(caret(&e), e.text().find("]]").unwrap() + 2);
+        // A block with an ID already: nothing is written, the link uses its ID.
+        type_text(&mut e, " [[Day#fold");
+        assert_eq!(rows(&e)[0], ("Ship the fold fix".to_string(), "Bullet"));
+        key(&mut e, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(e.text().ends_with("[[Day#^k3x9qa]]\n"), "{}", e.text());
+        assert_eq!(std::fs::read_to_string(&day).unwrap(), written);
+        // A heading links by its words.
+        type_text(&mut e, " [[Day#stand");
+        key(&mut e, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(e.text().ends_with("[[Day#Standup]]\n"), "{}", e.text());
+    }
+
+    #[test]
+    fn a_link_to_a_block_in_the_same_note_lands_in_the_right_place() {
+        let mut e = Editor::new("complete-self", "- Call the bank\n\nSee \n");
+        e.app.s.live_mode = true;
+        e.settle();
+        let at = e.text().len() - 1;
+        e.select(at, at);
+        type_text(&mut e, "[[note#^bank");
+        key(&mut e, egui::Key::Enter, egui::Modifiers::NONE);
+        let t = e.text();
+        let id = t.split("bank ^").nth(1).and_then(|r| r.split('\n').next()).expect("no ID").to_string();
+        assert_eq!(t, format!("- Call the bank ^{id}\n\nSee [[note#^{id}]]\n"));
+    }
+
+    #[test]
+    fn shift_ctrl_l_copies_a_link_to_the_block_at_the_caret() {
+        let mut e = Editor::new("copy-key", "# Goals\n\nShip it soon.\n\n- Call the bank\n");
+        let shift_cmd = egui::Modifiers { shift: true, ..egui::Modifiers::COMMAND };
+        e.select(26, 26);
+        key(&mut e, egui::Key::L, shift_cmd);
+        let id = e.text().split("bank ^").nth(1).and_then(|r| r.split('\n').next()).expect("no ID").to_string();
+        assert_eq!(e.copied.last().map(String::as_str), Some(format!("[[note#^{id}]]").as_str()));
+        e.select(3, 3);
+        key(&mut e, egui::Key::L, shift_cmd);
+        assert_eq!(e.copied.last().map(String::as_str), Some("[[note#Goals]]"));
+        // On a blank line there's nothing to link to, and nothing is written.
+        let before = e.text();
+        e.select(8, 8);
+        key(&mut e, egui::Key::L, shift_cmd);
+        assert_eq!(e.text(), before);
+        assert_eq!(e.copied.len(), 2);
     }
 
     #[test]
