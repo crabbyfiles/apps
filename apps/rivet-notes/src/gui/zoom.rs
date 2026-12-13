@@ -69,6 +69,7 @@ impl super::NotesApp {
         }
         d.zoom = key;
         d.flash = None;
+        d.node = None;
         let body_id = egui::Id::unique("note-body");
         let at = match line.filter(|_| d.zoom.is_some()) {
             Some(l) => {

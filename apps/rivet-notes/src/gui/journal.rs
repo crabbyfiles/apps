@@ -391,6 +391,59 @@ impl super::NotesApp {
         self.note_msg = Some((format!("Copied a link to this {what}."), false));
     }
 
+    /// Do what the selected node's menu asked: fold it, move it, indent or outdent it, or
+    /// delete it. A change is one undo step, and the node stays selected where it went.
+    pub(super) fn node_act(&mut self, ctx: &egui::Context, act: super::draw::NodeAct, now: f64) {
+        use super::draw::NodeAct;
+        let Some(d) = self.doc.as_mut() else { return };
+        let all = outline::bullets(&d.body);
+        let line = match act {
+            NodeAct::Fold(l) | NodeAct::Move(l, _) | NodeAct::Indent(l, _) | NodeAct::Delete(l) => l,
+        };
+        let Some(b) = all.iter().find(|b| b.line == line) else { return };
+        let at = line_start(&d.body, line) + b.text_at;
+        let edit = match act {
+            NodeAct::Fold(_) => {
+                set_fold(&mut self.folds, &d.path, &d.body, line, None);
+                return;
+            }
+            NodeAct::Move(_, up) => outline::move_bullet(&d.body, (at, at), up),
+            NodeAct::Indent(_, true) => outline::indent(&d.body, (at, at)),
+            NodeAct::Indent(_, false) => outline::outdent(&d.body, (at, at)),
+            NodeAct::Delete(_) => {
+                let start = line_start(&d.body, line);
+                let end = if b.end + 1 < d.body.split('\n').count() { line_start(&d.body, b.end + 1) } else { d.body.len() };
+                let mut t = d.body.clone();
+                t.replace_range(start..end, "");
+                // The last line of the note: the line break before it goes too.
+                if end == d.body.len() && start > 0 && t.ends_with('\n') && !d.body.ends_with('\n') {
+                    t.pop();
+                }
+                Some(outline::Edit { sel: (start.min(t.len()), start.min(t.len())), text: t })
+            }
+        };
+        let Some(e) = edit.filter(|e| e.text != d.body) else { return };
+        // The text before the change is an undo point of its own.
+        let body_id = egui::Id::unique("note-body");
+        let mut state = egui::TextEdit::load_state(ctx, body_id).unwrap_or_default();
+        let range = state.cursor.char_range().unwrap_or_default();
+        let mut undoer = state.undoer();
+        undoer.add_undo(&(range, d.body.clone()));
+        let moves = outline::follow_folds(&d.body, &e.text, &self.folds.folded_keys(&d.path));
+        self.folds.rekey(&d.path, &moves);
+        d.body = e.text;
+        undoer.add_undo(&(range, d.body.clone()));
+        state.set_undoer(undoer);
+        state.store(ctx, body_id);
+        d.dirty = true;
+        d.edited_at = now;
+        // Still selected: where it went, or after a delete the bullet now in its place (or the
+        // one before it).
+        let n = line_at(&d.body, e.sel.0);
+        let after = outline::bullets(&d.body);
+        d.node = after.iter().find(|x| x.line == n).or_else(|| after.iter().filter(|x| x.line < n).max_by_key(|x| x.line)).map(|x| x.line);
+    }
+
     /// The heading `old` in the open note was renamed `new`: links to it across the vault
     /// follow, as one step Undo puts back (the heading's words too).
     pub(super) fn rename_heading(&mut self, line: usize, old: &str, new: &str) {

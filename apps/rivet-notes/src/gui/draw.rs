@@ -579,6 +579,11 @@ impl NotesApp {
         let mut title_commit: Option<String> = None;
         let mut follow: Option<(String, Option<String>, bool)> = None;
         let mut bullet_act: Option<BulletAct> = None;
+        let mut node_act: Option<NodeAct> = None;
+        // The selected node's menu, asked for from the keyboard: where its dot is.
+        let mut node_menu_key: Option<Pos2> = None;
+        // The selected node moved with Up or Down: scrolled to.
+        let mut node_moved = false;
         // A link picked from the list gave a block in another note an ID.
         let mut wrote_other = false;
         let daily_on = self.s.daily_notes;
@@ -668,13 +673,26 @@ impl NotesApp {
                 if part(ui, &title, false, "Zoom out to the whole note") {
                     zoom_act = Some(ZoomAct::To(None));
                 }
+                // A bullet: its node, drawn as the note draws it, then its words.
+                let node_part = |ui: &mut egui::Ui, text: &str, strong: bool, tip: &str| {
+                    let col = if strong { v.text_color() } else { weak };
+                    let g = ui.painter().layout_no_wrap(text.to_string(), font.clone(), col);
+                    let mark = 10.0;
+                    let (r, resp) = ui.allocate_exact_size(Vec2::new(mark + 5.0 + g.size().x, g.size().y.max(mark)), if strong { Sense::hover() } else { Sense::click() });
+                    crumb_node(ui.painter(), Pos2::new(r.left() + mark / 2.0, r.center().y), if strong { accent_p } else { weak });
+                    ui.painter().galley(Pos2::new(r.left() + mark + 5.0, r.center().y - g.size().y / 2.0), g, col);
+                    if strong {
+                        return false;
+                    }
+                    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip).clicked()
+                };
                 // Many bullets up: the first and the last two, with the rest under "…".
                 let shown: Vec<Option<usize>> = if ups.len() > 3 { vec![Some(ups[0]), None, Some(ups[ups.len() - 2]), Some(ups[ups.len() - 1])] } else { ups.iter().map(|u| Some(*u)).collect() };
                 for u in shown {
                     sep(ui);
                     match u {
                         Some(u) => {
-                            if part(ui, &format!("• {}", words(u)), false, "Zoom out to this bullet") {
+                            if node_part(ui, &words(u), false, "Zoom out to this bullet") {
                                 zoom_act = Some(ZoomAct::To(Some(u)));
                             }
                         }
@@ -682,7 +700,7 @@ impl NotesApp {
                             let r = ui.add(egui::Label::new(egui::RichText::new("…").font(font.clone()).color(weak)).sense(Sense::click())).on_hover_cursor(egui::CursorIcon::PointingHand);
                             egui::Popup::menu(&r).show(|ui| {
                                 for &m in &ups[1..ups.len() - 2] {
-                                    if ui.button(format!("• {}", words(m))).clicked() {
+                                    if ui.button(words(m)).clicked() {
                                         zoom_act = Some(ZoomAct::To(Some(m)));
                                     }
                                 }
@@ -691,7 +709,7 @@ impl NotesApp {
                     }
                 }
                 sep(ui);
-                part(ui, &format!("• {}", words(z)), true, "");
+                node_part(ui, &words(z), true, "");
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let b = match &close_icon {
                         Some(t) => egui::Button::image(egui::Image::from_texture(t).fit_to_exact_size(Vec2::splat(12.0)).tint(weak)),
@@ -832,6 +850,38 @@ impl NotesApp {
             if focused && !suggesting && self.task_pop.is_none() && super::journal::keys(&ctx, body_id, &mut d.body, &mut self.folds, &d.path, live_on, zoom) {
                 changed = true;
             }
+            // A selected node: Up and Down select the node above or below, Esc lets go (the caret
+            // comes back where it was), Shift+F10 or the menu key opens its menu, and Ctrl+Z
+            // undoes what its menu did.
+            if live_on && d.node.is_some() && !egui::Popup::is_any_open(&ctx) && !ctx.text_edit_focused() {
+                let mut shown: Vec<(usize, Rect)> = d.live_boxes.iter().filter_map(|(r, h)| if let super::live_edit::Hit::Node(n) = h { Some((*n, *r)) } else { None }).collect();
+                shown.sort_by_key(|x| x.0);
+                let none = egui::Modifiers::NONE;
+                let (up, down, esc, menu, undo) =
+                    ctx.input_mut(|i| (i.consume_key(none, Key::ArrowUp), i.consume_key(none, Key::ArrowDown), i.consume_key(none, Key::Escape), i.consume_key(egui::Modifiers::SHIFT, Key::F10) || i.consume_key(none, Key::Menu), i.consume_key(egui::Modifiers::COMMAND, Key::Z)));
+                let at = shown.iter().position(|x| Some(x.0) == d.node);
+                if (up || down) && !shown.is_empty() {
+                    let j = match at {
+                        Some(i) if up => i.saturating_sub(1),
+                        Some(i) => (i + 1).min(shown.len() - 1),
+                        None => 0,
+                    };
+                    d.node = Some(shown[j].0);
+                    node_moved = true;
+                }
+                if menu && let Some(i) = at {
+                    node_menu_key = Some(shown[i].1.center());
+                }
+                if esc || undo {
+                    d.node = None;
+                    if egui::TextEdit::load_state(&ctx, body_id).and_then(|s| s.cursor.char_range()).is_some() {
+                        ctx.memory_mut(|m| m.request_focus(body_id));
+                    }
+                }
+                if undo {
+                    edit = Some(EditCmd::Undo);
+                }
+            }
             // Zoom: Alt+Right into the caret's bullet, Alt+Left and Esc out a level.
             let free = !suggesting && self.task_pop.is_none() && !egui::Popup::is_any_open(&ctx) && (focused || ctx.memory(|m| m.focused().is_none()));
             if live_on && free {
@@ -865,6 +915,13 @@ impl NotesApp {
             None => d.live_held = None,
         }
         let live_held = d.live_held;
+        // The branch to draw guides for: the selected node's, else the caret's bullet's.
+        let branch = if live_on {
+            let caret_line = live_raw.map(|(a, _)| d.body[..a].matches('\n').count());
+            d.node.or_else(|| caret_line.and_then(|n| crate::outline::bullets(&d.body).into_iter().filter(|b| b.line <= n && b.end >= n).max_by_key(|b| b.line).map(|b| b.line)))
+        } else {
+            None
+        };
         // The text as it was before this frame's typing (to keep the edited line steady).
         let live_before = if live_on { d.body.clone() } else { String::new() };
         let live_look = super::live_edit::LiveLook {
@@ -884,6 +941,8 @@ impl NotesApp {
             linked,
             zoom,
             cards,
+            active: d.node,
+            branch,
         };
         let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
             if live_on {
@@ -962,7 +1021,16 @@ impl NotesApp {
                     // Live mode: a press on a check box ticks it, and leaves the cursor (and the
                     // keyboard) where they were, so the line stays rendered.
                     let body_id = egui::Id::unique("note-body");
-                    let tick = ctx.input(|i| if i.pointer.primary_pressed() { i.pointer.interact_pos() } else { None }).and_then(|p| d.live_boxes.iter().find(|(r, _)| r.contains(p)).map(|(_, b)| b.clone()));
+                    // A right-click on a node's dot selects it too (and opens its menu).
+                    let press = ctx.input(|i| if i.pointer.primary_pressed() || i.pointer.secondary_pressed() { i.pointer.interact_pos().map(|p| (p, i.pointer.secondary_pressed())) } else { None });
+                    let tick = press.and_then(|(p, right)| d.live_boxes.iter().find(|(r, h)| r.contains(p) && (!right || matches!(h, super::live_edit::Hit::Node(_)))).map(|(_, b)| b.clone()));
+                    // A press anywhere else in the note (not on an open menu) lets go of the node.
+                    if let Some((p, _)) = press
+                        && !matches!(tick, Some(super::live_edit::Hit::Node(_)))
+                        && (!egui::Popup::is_any_open(&ctx) || ctx.layer_id_at(p).is_none_or(|l| l.order != egui::Order::Foreground))
+                    {
+                        d.node = None;
+                    }
                     // Note suggestions after `[[`: keys first (before the text sees them), and a clicked
                     // suggestion from last frame goes in now.
                     let focused_now = ctx.memory(|m| m.has_focus(body_id));
@@ -1121,6 +1189,9 @@ impl NotesApp {
                     if let Some(n) = d.scroll_to.take() {
                         ui.scroll_to_rect(line_rect(n), Some(egui::Align::Center));
                     }
+                    if node_moved && let Some(n) = d.node {
+                        ui.scroll_to_rect(line_rect(n), None);
+                    }
                     if let Some((n, t0)) = d.flash {
                         let t0 = if t0 < 0.0 { now } else { t0 };
                         d.flash = Some((n, t0));
@@ -1136,7 +1207,9 @@ impl NotesApp {
                     }
                     // Live mode: bullets, check boxes, quote bars and rules; a check box click ticks it.
                     if let Some(k) = keep.clone() {
-                        d.live_hold = Some(k);
+                        // Selecting a node takes the keyboard from the text and keeps its caret.
+                        let select = matches!(tick, Some(super::live_edit::Hit::Node(_))) && !ctx.input(|i| i.modifiers.command);
+                        d.live_hold = Some(if select { (k.0, false) } else { k });
                     }
                     // Until the button comes up, the caret and the keyboard stay where they were
                     // before the press.
@@ -1165,7 +1238,13 @@ impl NotesApp {
                                 }
                             }
                             super::live_edit::Hit::Link(t, s) => follow = Some((t, s, ctx.input(|i| i.modifiers.command))),
-                            super::live_edit::Hit::Zoom(line) => zoom_act = Some(ZoomAct::To(Some(line))),
+                            super::live_edit::Hit::Node(line) => {
+                                if ctx.input(|i| i.modifiers.command) && !press.is_some_and(|p| p.1) {
+                                    zoom_act = Some(ZoomAct::To(Some(line)));
+                                } else {
+                                    d.node = Some(line);
+                                }
+                            }
                             super::live_edit::Hit::Fold(line) => {
                                 super::journal::set_fold(&mut self.folds, &d.path, &d.body, line, None);
                                 ctx.request_repaint();
@@ -1377,8 +1456,12 @@ impl NotesApp {
                     }
                     if live_on {
                         let raw = if tick.is_some() || d.live_hold.is_some() { live_raw } else { super::live_edit::shift_raw(&live_before, &d.body, live_raw) };
-                        let more = super::live_edit::decorate(ui, &d.body, raw, live_held, &out, &live_look, glow_under);
+                        let (more, _nodes) = super::live_edit::decorate(ui, &d.body, raw, live_held, &out, &live_look, glow_under);
                         d.live_boxes.extend(more);
+                        #[cfg(test)]
+                        {
+                            d.nodes = _nodes;
+                        }
                     }
                     // Where a selection sits on screen, for the format bar.
                     if let Some(range) = out.cursor_range
@@ -1413,83 +1496,156 @@ impl NotesApp {
                     } else {
                         opened_on.clone().or_else(|| egui::TextEdit::load_state(ui.ctx(), r.id)).and_then(|s| s.cursor.char_range()).and_then(|c| crate::outline::block_at(&d.body, d.body[..super::journal::byte_of(&d.body, c.primary.index.0)].matches('\n').count()))
                     };
-                    rivet_menu::context(&r, |m| {
-                        if let Some(ui) = m.ui() {
-                            let kept = if ui.memory(|m| m.has_focus(r.id)) { egui::TextEdit::load_state(ui.ctx(), r.id) } else { opened_on.clone() };
-                            if let Some(s) = kept {
-                                ui.ctx().data_mut(|m| m.insert_temp(menu_sel, s));
-                            }
-                        }
-                        for (label, sc, c, on) in [("Undo", "Ctrl+Z", EditCmd::Undo, true), ("Redo", "Shift+Ctrl+Z", EditCmd::Redo, true)] {
-                            if m.item(label, sc, on) {
-                                edit = Some(c);
-                            }
-                        }
-                        m.separator();
-                        for (label, sc, c, on) in [("Cut", "Ctrl+X", EditCmd::Cut, has_sel), ("Copy", "Ctrl+C", EditCmd::Copy, has_sel), ("Paste", "Ctrl+V", EditCmd::Paste, true), ("Delete", "", EditCmd::Delete, has_sel)] {
-                            if m.item(label, sc, on) {
-                                edit = Some(c);
-                            }
-                        }
-                        m.separator();
-                        if m.item("Select All", "Ctrl+A", true) {
-                            edit = Some(EditCmd::SelectAll);
-                        }
-                        m.separator();
-                        m.menu("Format", |m| {
-                            for (k, (f, label, sc)) in rivet_md::format::Fmt::ALL.iter().enumerate() {
-                                if [4, 5, 9, 14].contains(&k) {
-                                    m.separator();
+                    // A right-click on a node's dot (or Shift+F10 on the selected one): its own menu,
+                    // at the dot, instead of the text's.
+                    let node_menu_id = egui::Id::unique("node-menu");
+                    let right_dot = r.interact_pointer_pos().filter(|_| r.secondary_clicked()).and_then(|p| d.live_boxes.iter().find(|(rc, h)| matches!(h, super::live_edit::Hit::Node(_)) && rc.contains(p)).map(|(rc, _)| rc.center()));
+                    let node_at = egui::Id::unique("node-menu-at");
+                    let open_at = right_dot.or(node_menu_key);
+                    if let Some(p) = open_at {
+                        ctx.data_mut(|m| m.insert_temp(node_at, p));
+                    }
+                    let node_bullet = d.node.and_then(|n| crate::outline::bullets(&d.body).into_iter().find(|b| b.line == n));
+                    if let (Some(b), Some(at)) = (&node_bullet, ctx.data(|m| m.get_temp::<Pos2>(node_at))) {
+                        let folded = {
+                            let all = crate::outline::bullets(&d.body);
+                            let keys = crate::outline::keys(&d.body, &all);
+                            all.iter().position(|x| x.line == b.line).is_some_and(|i| self.folds.folded(&d.path, &keys[i], b.collapsed))
+                        };
+                        let open = open_at.map(|_| egui::SetOpenCommand::Bool(true));
+                        egui::Popup::new(node_menu_id, ctx.clone(), egui::PopupAnchor::Position(at + Vec2::new(4.0, 6.0)), r.layer_id)
+                            .kind(egui::PopupKind::Menu)
+                            .align(egui::RectAlign::BOTTOM_START)
+                            .align_alternatives(&[egui::RectAlign::TOP_START])
+                            .layout(egui::Layout::top_down_justified(egui::Align::Min))
+                            .open_memory(open)
+                            .show(|ui| {
+                                let m = &mut rivet_menu::Menus::popup(ui);
+                                if m.item("Zoom In", "Ctrl+Click", Some(b.line) != zoom) {
+                                    zoom_act = Some(ZoomAct::To(Some(b.line)));
                                 }
-                                if m.item(label, sc, true) {
-                                    fmt_pick = Some(*f);
+                                if m.item(if folded { "Unfold" } else { "Fold" }, "", b.children) {
+                                    node_act = Some(NodeAct::Fold(b.line));
                                 }
-                            }
-                            m.separator();
-                            if m.item("Journal Block", "Shift+Ctrl+J", menu_bullet.is_none()) {
-                                bullet_act = Some(BulletAct::Start);
-                            }
-                        });
-                        if let Some(k) = menu_block {
-                            m.separator();
-                            let heading = k.kind == crate::outline::Kind::Heading;
-                            if m.item(if heading { "Copy Heading Link" } else { "Copy Block Link" }, "Shift+Ctrl+L", true) {
-                                bullet_act = Some(BulletAct::Link(k.first, false));
-                            }
-                            if m.item("Copy File Link", "", true) {
-                                bullet_act = Some(BulletAct::Link(k.first, true));
-                            }
-                        }
-                        if let Some(b) = &menu_bullet {
-                            m.separator();
-                            if m.item("Zoom In", "Alt+Right", Some(b.line) != zoom) {
-                                zoom_act = Some(ZoomAct::To(Some(b.line)));
-                            }
-                            if m.item("Copy Bullet Link", "Shift+Ctrl+L", true) {
-                                bullet_act = Some(BulletAct::Link(b.line, false));
-                            }
-                            if m.item("Copy File Link", "", true) {
-                                bullet_act = Some(BulletAct::Link(b.line, true));
-                            }
-                            m.menu("Signifier", |m| {
-                                for (label, mark) in SIGNIFIERS {
-                                    let on = b.mark == mark || (mark.is_none() && b.mark == Some('n')) || (mark == Some('x') && b.mark == Some('X'));
-                                    if m.radio(label, "", on) && !on {
-                                        bullet_act = Some(BulletAct::Mark(b.line, mark));
+                                m.separator();
+                                if m.item("Copy Bullet Link", "", true) {
+                                    bullet_act = Some(BulletAct::Link(b.line, false));
+                                }
+                                if m.item("Copy File Link", "", true) {
+                                    bullet_act = Some(BulletAct::Link(b.line, true));
+                                }
+                                m.separator();
+                                if m.item("Move Up", "", true) {
+                                    node_act = Some(NodeAct::Move(b.line, true));
+                                }
+                                if m.item("Move Down", "", true) {
+                                    node_act = Some(NodeAct::Move(b.line, false));
+                                }
+                                if m.item("Indent", "", true) {
+                                    node_act = Some(NodeAct::Indent(b.line, true));
+                                }
+                                if m.item("Outdent", "", b.depth > 0) {
+                                    node_act = Some(NodeAct::Indent(b.line, false));
+                                }
+                                m.separator();
+                                m.menu("Signifier", |m| {
+                                    for (label, mark) in SIGNIFIERS {
+                                        let on = b.mark == mark || (mark.is_none() && b.mark == Some('n')) || (mark == Some('x') && b.mark == Some('X'));
+                                        if m.radio(label, "", on) && !on {
+                                            bullet_act = Some(BulletAct::Mark(b.line, mark));
+                                        }
                                     }
+                                });
+                                if daily_on && matches!(b.mark, Some(' ' | '/')) && m.item("Migrate to Today", "", true) {
+                                    bullet_act = Some(BulletAct::Migrate(b.line));
+                                }
+                                m.separator();
+                                if m.item("Delete", "", Some(b.line) != zoom) {
+                                    node_act = Some(NodeAct::Delete(b.line));
                                 }
                             });
-                            if daily_on && matches!(b.mark, Some(' ' | '/')) && m.item("Migrate to Today", "", true) {
-                                bullet_act = Some(BulletAct::Migrate(b.line));
+                    }
+                    if right_dot.is_none() && !egui::Popup::is_id_open(&ctx, node_menu_id) {
+                        rivet_menu::context(&r, |m| {
+                            if let Some(ui) = m.ui() {
+                                let kept = if ui.memory(|m| m.has_focus(r.id)) { egui::TextEdit::load_state(ui.ctx(), r.id) } else { opened_on.clone() };
+                                if let Some(s) = kept {
+                                    ui.ctx().data_mut(|m| m.insert_temp(menu_sel, s));
+                                }
                             }
-                        }
-                    });
+                            for (label, sc, c, on) in [("Undo", "Ctrl+Z", EditCmd::Undo, true), ("Redo", "Shift+Ctrl+Z", EditCmd::Redo, true)] {
+                                if m.item(label, sc, on) {
+                                    edit = Some(c);
+                                }
+                            }
+                            m.separator();
+                            for (label, sc, c, on) in [("Cut", "Ctrl+X", EditCmd::Cut, has_sel), ("Copy", "Ctrl+C", EditCmd::Copy, has_sel), ("Paste", "Ctrl+V", EditCmd::Paste, true), ("Delete", "", EditCmd::Delete, has_sel)] {
+                                if m.item(label, sc, on) {
+                                    edit = Some(c);
+                                }
+                            }
+                            m.separator();
+                            if m.item("Select All", "Ctrl+A", true) {
+                                edit = Some(EditCmd::SelectAll);
+                            }
+                            m.separator();
+                            m.menu("Format", |m| {
+                                for (k, (f, label, sc)) in rivet_md::format::Fmt::ALL.iter().enumerate() {
+                                    if [4, 5, 9, 14].contains(&k) {
+                                        m.separator();
+                                    }
+                                    if m.item(label, sc, true) {
+                                        fmt_pick = Some(*f);
+                                    }
+                                }
+                                m.separator();
+                                if m.item("Journal Block", "Shift+Ctrl+J", menu_bullet.is_none()) {
+                                    bullet_act = Some(BulletAct::Start);
+                                }
+                            });
+                            if let Some(k) = menu_block {
+                                m.separator();
+                                let heading = k.kind == crate::outline::Kind::Heading;
+                                if m.item(if heading { "Copy Heading Link" } else { "Copy Block Link" }, "Shift+Ctrl+L", true) {
+                                    bullet_act = Some(BulletAct::Link(k.first, false));
+                                }
+                                if m.item("Copy File Link", "", true) {
+                                    bullet_act = Some(BulletAct::Link(k.first, true));
+                                }
+                            }
+                            if let Some(b) = &menu_bullet {
+                                m.separator();
+                                if m.item("Zoom In", "Alt+Right", Some(b.line) != zoom) {
+                                    zoom_act = Some(ZoomAct::To(Some(b.line)));
+                                }
+                                if m.item("Copy Bullet Link", "Shift+Ctrl+L", true) {
+                                    bullet_act = Some(BulletAct::Link(b.line, false));
+                                }
+                                if m.item("Copy File Link", "", true) {
+                                    bullet_act = Some(BulletAct::Link(b.line, true));
+                                }
+                                m.menu("Signifier", |m| {
+                                    for (label, mark) in SIGNIFIERS {
+                                        let on = b.mark == mark || (mark.is_none() && b.mark == Some('n')) || (mark == Some('x') && b.mark == Some('X'));
+                                        if m.radio(label, "", on) && !on {
+                                            bullet_act = Some(BulletAct::Mark(b.line, mark));
+                                        }
+                                    }
+                                });
+                                if daily_on && matches!(b.mark, Some(' ' | '/')) && m.item("Migrate to Today", "", true) {
+                                    bullet_act = Some(BulletAct::Migrate(b.line));
+                                }
+                            }
+                        });
+                    }
                 });
             });
         });
         if changed {
             d.dirty = true;
             d.edited_at = now;
+            // Typing lets go of the selected node.
+            d.node = None;
         }
         // A zoomed bullet whose own words changed is kept under its new key.
         if let (Some(old), Some(k)) = (zoom_before, d.zoom.clone())
@@ -1539,6 +1695,9 @@ impl NotesApp {
         }
         if let Some((n, old, new)) = heading_renamed {
             self.rename_heading(n, &old, &new);
+        }
+        if let Some(a) = node_act {
+            self.node_act(&ctx, a, now);
         }
         match zoom_act {
             Some(ZoomAct::To(line)) => self.zoom_to(&ctx, line),
@@ -1746,6 +1905,25 @@ enum ZoomAct {
     To(Option<usize>),
     /// Out one level.
     Out,
+}
+
+/// A bullet's node in the zoom's breadcrumb: the note's dot in a faint ring, as a node looks
+/// under the pointer.
+fn crumb_node(p: &egui::Painter, c: Pos2, col: Color32) {
+    p.circle_stroke(c, 4.5, Stroke::new(1.0, col.gamma_multiply(0.5)));
+    p.circle_filled(c, 2.0, col);
+}
+
+/// Something the selected node's menu does to it, after the menu closes.
+pub(super) enum NodeAct {
+    /// Fold or unfold the bullet on this line.
+    Fold(usize),
+    /// Move it, with what's under it, past the bullet before (true) or after it.
+    Move(usize, bool),
+    /// Indent it (true) or outdent it, with what's under it.
+    Indent(usize, bool),
+    /// Delete it with what's under it (Ctrl+Z puts it back).
+    Delete(usize),
 }
 
 enum BulletAct {
@@ -2407,6 +2585,8 @@ mod tests {
         copied: Vec<String>,
         paste_asked: bool,
         screen: egui::Vec2,
+        /// The keys held down (Ctrl for a Ctrl+click).
+        mods: egui::Modifiers,
     }
 
     impl Editor {
@@ -2418,7 +2598,7 @@ mod tests {
             let cc = eframe::CreationContext::_new_kittest(ctx.clone());
             let mut app = crate::gui::NotesApp::new(&cc, Some(dir.clone()), Some(dir.join("shot.png")));
             app.open_note(&dir.join("note.md"));
-            let mut e = Editor { app, ctx, frame: eframe::Frame::_new_kittest(), time: 0.0, copied: Vec::new(), paste_asked: false, screen: egui::vec2(1100.0, 700.0) };
+            let mut e = Editor { app, ctx, frame: eframe::Frame::_new_kittest(), time: 0.0, copied: Vec::new(), paste_asked: false, screen: egui::vec2(1100.0, 700.0), mods: egui::Modifiers::NONE };
             e.settle();
             e
         }
@@ -2426,6 +2606,7 @@ mod tests {
         fn pass(&mut self, events: Vec<egui::Event>) {
             use eframe::App;
             self.time += 0.1;
+            let events = std::iter::once(egui::Event::ModifiersChanged(self.mods)).chain(events).collect();
             let mut raw = egui::RawInput { time: Some(self.time), screen_rect: Some(Rect::from_min_size(Pos2::ZERO, self.screen)), events, ..Default::default() };
             self.app.raw_input_hook(&self.ctx, &mut raw);
             let (app, frame) = (&mut self.app, &mut self.frame);
@@ -2465,11 +2646,28 @@ mod tests {
 
         /// A press and a release in passes of their own, as a person clicks.
         fn click(&mut self, at: Pos2, button: egui::PointerButton) {
-            let press = |pressed| egui::Event::PointerButton { pos: at, button, pressed, modifiers: egui::Modifiers::NONE };
+            let mods = self.mods;
+            let press = |pressed| egui::Event::PointerButton { pos: at, button, pressed, modifiers: mods };
             self.pass(vec![egui::Event::PointerMoved(at)]);
             self.pass(vec![press(true)]);
             self.pass(vec![press(false)]);
             self.settle();
+        }
+
+        /// A click with Ctrl held.
+        fn ctrl_click(&mut self, at: Pos2) {
+            self.mods = egui::Modifiers::COMMAND;
+            self.click(at, egui::PointerButton::Primary);
+            self.mods = egui::Modifiers::NONE;
+            self.settle();
+        }
+
+        /// The rows of the open menu, top to bottom.
+        fn menu_rows(&self) -> Vec<Rect> {
+            let mut rows: Vec<Rect> =
+                self.ctx.viewport(|v| v.prev_pass.widgets.layers().filter(|(l, _)| l.order == egui::Order::Foreground).flat_map(|(_, w)| w.iter().filter(|w| w.sense.senses_click() && w.rect.width() > 100.0 && w.rect.height() < 40.0).map(|w| w.rect).collect::<Vec<_>>()).collect());
+            rows.sort_by(|a, b| a.top().total_cmp(&b.top()));
+            rows
         }
 
         /// Right-click the text and choose the menu's line: Undo, Redo, Cut, Copy, Paste and
@@ -2615,10 +2813,10 @@ mod tests {
         assert_eq!(e.text(), text);
     }
 
-    /// The dot of the bullet on `line`, which zooms into it.
+    /// The dot of the bullet on `line`: its node.
     fn bullet_dot(e: &Editor, line: usize) -> Rect {
         use super::super::live_edit::Hit;
-        e.app.doc.as_ref().unwrap().live_boxes.iter().find(|(_, h)| *h == Hit::Zoom(line)).map(|(r, _)| *r).expect("no bullet dot")
+        e.app.doc.as_ref().unwrap().live_boxes.iter().find(|(_, h)| *h == Hit::Node(line)).map(|(r, _)| *r).expect("no bullet dot")
     }
 
     /// The fold arrow of the bullet on `line`, after the pointer comes to its line.
@@ -2673,18 +2871,19 @@ mod tests {
     }
 
     #[test]
-    fn clicking_a_bullet_zooms_in_and_esc_comes_back_out() {
+    fn ctrl_clicking_a_bullet_zooms_in_and_esc_comes_back_out() {
         let mut e = Editor::new("zoom-click", DAY);
         e.app.s.live_mode = true;
         e.settle();
         let dot = bullet_dot(&e, 3);
-        e.click(dot.center(), egui::PointerButton::Primary);
+        e.ctrl_click(dot.center());
         assert_eq!(zoomed(&e), Some(3));
+        assert_eq!(e.app.doc.as_ref().unwrap().node, None, "zooming in leaves no node selected");
         // Only the bullet and what's under it show; the rest of the note takes no room.
-        assert!(e.app.doc.as_ref().unwrap().live_boxes.iter().all(|(_, h)| !matches!(h, super::super::live_edit::Hit::Zoom(n) if *n != 4)), "other bullets still show");
+        assert!(e.app.doc.as_ref().unwrap().live_boxes.iter().all(|(_, h)| !matches!(h, super::super::live_edit::Hit::Node(n) if *n != 4)), "other bullets still show");
         // A bullet with nothing under it zooms in too.
         let leaf = bullet_dot(&e, 4);
-        e.click(leaf.center(), egui::PointerButton::Primary);
+        e.ctrl_click(leaf.center());
         assert_eq!(zoomed(&e), Some(4));
         // Esc: out one level at a time, then nothing more to do.
         key(&mut e, egui::Key::Escape, egui::Modifiers::NONE);
@@ -2716,6 +2915,133 @@ mod tests {
         key(&mut e, egui::Key::Escape, egui::Modifiers::SHIFT);
         assert_eq!(zoomed(&e), None);
         assert_eq!(e.text(), DAY);
+    }
+
+    /// The selected node.
+    fn node(e: &Editor) -> Option<usize> {
+        e.app.doc.as_ref().unwrap().node
+    }
+
+    #[test]
+    fn hovering_a_node_rings_it_and_moves_nothing() {
+        let mut e = Editor::new("node-hover", DAY);
+        e.app.s.live_mode = true;
+        e.settle();
+        let dot = bullet_dot(&e, 3);
+        let laid = e.app.doc.as_ref().unwrap().laid.clone().map(|l| (l.0.rows.len(), l.1));
+        e.pass(vec![egui::Event::PointerMoved(dot.center())]);
+        e.settle();
+        assert_eq!(e.app.doc.as_ref().unwrap().nodes.hover, Some(3));
+        assert_eq!(bullet_dot(&e, 3), dot, "the ring moved the dot");
+        assert_eq!(e.app.doc.as_ref().unwrap().laid.clone().map(|l| (l.0.rows.len(), l.1)), laid, "the ring moved the text");
+        // Off the dot, on the bullet's words: no ring.
+        e.pass(vec![egui::Event::PointerMoved(dot.center() + egui::vec2(80.0, 0.0))]);
+        e.settle();
+        assert_eq!(e.app.doc.as_ref().unwrap().nodes.hover, None);
+        assert_eq!(node(&e), None, "hovering selects nothing");
+    }
+
+    #[test]
+    fn clicking_a_node_selects_it_and_up_down_and_esc_move_and_let_go() {
+        let mut e = Editor::new("node-select", DAY);
+        e.app.s.live_mode = true;
+        let body = egui::Id::unique("note-body");
+        e.select(3, 3);
+        let dot = bullet_dot(&e, 3);
+        e.click(dot.center(), egui::PointerButton::Primary);
+        assert_eq!(node(&e), Some(3));
+        assert_eq!(zoomed(&e), None, "a plain click doesn't zoom");
+        assert_eq!(caret(&e), 3, "the caret moved");
+        assert!(!e.ctx.memory(|m| m.has_focus(body)), "the text kept the keyboard");
+        // Only one node at a time.
+        let other = bullet_dot(&e, 6);
+        e.click(other.center(), egui::PointerButton::Primary);
+        assert_eq!(node(&e), Some(6));
+        assert_eq!(caret(&e), 3);
+        // Up and Down go through the nodes shown, and stop at the ends.
+        key(&mut e, egui::Key::ArrowUp, egui::Modifiers::NONE);
+        assert_eq!(node(&e), Some(5));
+        for _ in 0..5 {
+            key(&mut e, egui::Key::ArrowUp, egui::Modifiers::NONE);
+        }
+        assert_eq!(node(&e), Some(2));
+        key(&mut e, egui::Key::ArrowDown, egui::Modifiers::NONE);
+        assert_eq!(node(&e), Some(3));
+        assert_eq!(e.text(), DAY);
+        // Esc lets go, and the caret is back where it was, with the keyboard.
+        key(&mut e, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!(node(&e), None);
+        assert!(e.ctx.memory(|m| m.has_focus(body)));
+        assert_eq!(caret(&e), 3);
+        // A click in the words lets go too.
+        e.click(bullet_dot(&e, 6).center(), egui::PointerButton::Primary);
+        assert_eq!(node(&e), Some(6));
+        e.click(e.body().left_top() + egui::vec2(20.0, 8.0), egui::PointerButton::Primary);
+        assert_eq!(node(&e), None);
+        assert_eq!(e.text(), DAY);
+    }
+
+    #[test]
+    fn right_clicking_a_node_opens_its_menu() {
+        let mut e = Editor::new("node-menu", DAY);
+        e.app.s.live_mode = true;
+        e.select(3, 3);
+        let menu = egui::Id::unique("node-menu");
+        e.click(bullet_dot(&e, 3).center(), egui::PointerButton::Secondary);
+        assert_eq!(node(&e), Some(3), "right-clicking the dot selects its node");
+        assert!(egui::Popup::is_id_open(&e.ctx, menu), "the node's menu didn't open");
+        assert_eq!(caret(&e), 3, "the caret moved");
+        // Zoom In, Fold, Copy Bullet Link, Copy File Link, Move Up, Move Down, Indent, Outdent,
+        // Signifier, Delete.
+        let rows = e.menu_rows();
+        assert_eq!(rows.len(), 10, "{rows:?}");
+        e.click(rows[5].center(), egui::PointerButton::Primary);
+        let moved = "Notes first.\n\n- Standup\n\t- Pair with Sam\n\t- Ship the fold fix\n\t\t- Check the gutter\n- Lunch\n\nAfter.\n";
+        assert_eq!(e.text(), moved);
+        assert_eq!(node(&e), Some(4), "the node stays selected where it went");
+        // Shift+F10 opens the menu for the selected node; Delete takes it with what's under it.
+        key(&mut e, egui::Key::F10, egui::Modifiers::SHIFT);
+        assert!(egui::Popup::is_id_open(&e.ctx, menu), "Shift+F10 didn't open the menu");
+        let rows = e.menu_rows();
+        e.click(rows[rows.len() - 1].center(), egui::PointerButton::Primary);
+        assert_eq!(e.text(), "Notes first.\n\n- Standup\n\t- Pair with Sam\n- Lunch\n\nAfter.\n");
+        // Ctrl+Z puts it back.
+        key(&mut e, egui::Key::Z, egui::Modifiers::COMMAND);
+        e.settle();
+        assert_eq!(e.text(), moved);
+        // A right-click in the words is the text's menu, not the node's.
+        e.choose(0);
+        assert!(!egui::Popup::is_id_open(&e.ctx, menu));
+    }
+
+    #[test]
+    fn the_tree_shows_only_in_the_current_branch() {
+        let mut e = Editor::new("node-tree", DAY);
+        e.app.s.live_mode = true;
+        let guides = |e: &Editor| e.app.doc.as_ref().unwrap().nodes.guides.clone();
+        // Prose: nothing.
+        e.select(3, 3);
+        assert!(guides(&e).is_empty());
+        // Deep in a branch: a guide from each bullet above the caret that has bullets under it.
+        let at = DAY.find("Check").unwrap() + 2;
+        e.select(at, at);
+        assert_eq!(guides(&e), vec![2, 3]);
+        // A sibling branch: only its own.
+        let at = DAY.find("Pair").unwrap() + 2;
+        e.select(at, at);
+        assert_eq!(guides(&e), vec![2]);
+        // A bullet with nothing under it, at the top: nothing.
+        let at = DAY.find("Lunch").unwrap() + 2;
+        e.select(at, at);
+        assert!(guides(&e).is_empty());
+        // The selected node's branch, with the keyboard out of the text.
+        e.click(bullet_dot(&e, 4).center(), egui::PointerButton::Primary);
+        assert_eq!(node(&e), Some(4));
+        assert_eq!(guides(&e), vec![2, 3]);
+        // Out of the block: nothing.
+        key(&mut e, egui::Key::Escape, egui::Modifiers::NONE);
+        e.select(DAY.len() - 2, DAY.len() - 2);
+        assert!(guides(&e).is_empty());
     }
 
     #[test]
@@ -2887,7 +3213,7 @@ mod tests {
         key(&mut e, egui::Key::ArrowUp, egui::Modifiers::COMMAND);
         key(&mut e, egui::Key::ArrowDown, egui::Modifiers::COMMAND);
         e.select(0, 0);
-        e.click(bullet_dot(&e, 6).center(), egui::PointerButton::Primary);
+        e.ctrl_click(bullet_dot(&e, 6).center());
         assert_eq!(zoomed(&e), Some(6));
         key(&mut e, egui::Key::Escape, egui::Modifiers::NONE);
         assert_eq!(file_bytes(&e), RICH);
@@ -2944,7 +3270,7 @@ mod tests {
         key(&mut e, egui::Key::ArrowDown, egui::Modifiers::COMMAND);
         e.select(0, 0);
         // Zoomed in: what's under it moves out to the page's edge.
-        e.click(bullet_dot(&e, 6).center(), egui::PointerButton::Primary);
+        e.ctrl_click(bullet_dot(&e, 6).center());
         let left = e.app.doc.as_ref().unwrap().laid.as_ref().unwrap().1.x;
         assert!(x(&e, "A second") - left < 3.0, "{} against {left}", x(&e, "A second"));
         assert!(x(&e, "fn x") - left < 3.0);

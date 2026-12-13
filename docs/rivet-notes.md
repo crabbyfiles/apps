@@ -84,7 +84,19 @@ note.
 - **Folding** (live mode): a bullet with bullets or blocks under it folds with Ctrl+Up and opens with
   Ctrl+Down, or with a click on the arrow left of it. A folded bullet wears a ring. The caret
   skips what's folded.
-- **Zooming** (live mode): click a bullet's dot, press Alt+Right on it, or right-click it for
+- **Nodes** (live mode): a bullet's dot is its node. Pointing at it draws a faint ring;
+  clicking it selects the bullet: the ring goes solid and the bullet's line lights up. The
+  caret stays where it was and the text lets go of the keyboard, so Up and Down select the
+  bullet above or below (only bullets showing), and Esc lets go and puts the caret back. A click
+  in the words lets go too. Right-click a dot (or press Shift+F10 or the Menu key with a bullet
+  selected) for its menu: Zoom In, Fold or Unfold, Copy Bullet Link, Copy File Link, Move Up,
+  Move Down, Indent, Outdent, Signifier, Migrate to Today and Delete. Delete takes the bullet
+  with everything under it; Ctrl+Z puts it back. Todos and signifiers wear a box instead of a
+  dot, so they're reached with the caret as before.
+- **Guides** (live mode): while the caret, or the selected bullet, is in a bullet with others
+  under it, faint lines run down from each bullet above it in that branch through what's under
+  it, in the indent. Anywhere else, and outside journal blocks, the page stays clean.
+- **Zooming** (live mode): Ctrl+click a bullet's dot, press Alt+Right on it, or right-click it for
   Zoom In, and the note shows only that bullet and what's under it, as WorkFlowy does. The
   bullet's words become the page's title (still editable), the bullets under it move out to the
   left edge, and the rest of the note, its title and its properties step aside. It's the same
@@ -94,7 +106,7 @@ note.
   the zoom (Tab and Shift+Tab on the title, Shift+Tab on a bullet at the zoom's top level)
   do nothing.
 - **Getting out**: the breadcrumb over the zoom reads note › the bullets it's inside › this
-  one. Click the note's name to see the whole note, a bullet to zoom out to it, or the × at the
+  one, each bullet with its node in front. Click the note's name to see the whole note, a bullet to zoom out to it, or the × at the
   right. Esc and Alt+Left zoom out one level; Ctrl+Esc zooms all the way out (Shift+Esc too,
   for desktops that keep Ctrl+Esc for themselves). If the zoomed bullet is deleted (by an undo,
   or a change made elsewhere), Notes zooms out and says so.
