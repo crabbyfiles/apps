@@ -172,7 +172,7 @@ pub struct NotesApp {
     /// clicked suggestion waiting to go in (where its name starts and ends, and the name).
     link_sel: usize,
     link_hide: Option<usize>,
-    link_pending: Option<(usize, usize, String)>,
+    link_pending: Option<(usize, usize, draw::Sugg)>,
     /// The slash menu: the highlighted item, where a dismissed menu's `/` was, and a clicked
     /// item waiting to go in (the `/`, the end of what's typed, the item).
     slash_sel: usize,

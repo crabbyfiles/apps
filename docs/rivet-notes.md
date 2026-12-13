@@ -156,6 +156,17 @@ in the same column (Enter on an empty one leaves the bullet). The slash menu on 
 words offers what fits there: a heading, todo or quote changes the bullet itself, and
 **Paragraph**, **Code block** and **Table** start one under it.
 
+### Linking to a block
+
+Two ways, and nothing on the page marks blocks until you link to one:
+
+1. **From where the link goes:** type `[[`, the note's name, then `#`. Notes lists the note's
+   headings. Type `^` (or some of the block's words) to list its bullets, paragraphs, quotes,
+   code blocks and tables by their words; letters in order are enough, as in Quick Open. Up and
+   Down choose, Enter or Tab links it. A block with no ID gets one in its note at that moment.
+2. **From the block:** put the caret in it and press Shift+Ctrl+L (or right-click it for Copy
+   Block Link, Copy Bullet Link or Copy Heading Link), then paste the link where it goes.
+
 ### Links to a block
 
 Right-click any block for a link to it: **Copy Bullet Link** on a bullet, **Copy Block Link** on
