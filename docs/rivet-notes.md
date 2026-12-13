@@ -125,8 +125,8 @@ note.
 
 ### Blocks inside a bullet
 
-A bullet's words can be more than a line of text, as CommonMark list items can, and every
-Markdown app reads them as a list item holding those blocks:
+A bullet's words can be more than a line of text, as CommonMark list items can, and other
+Markdown apps read them as a list item holding those blocks:
 
 | Written | Shows as |
 | --- | --- |
