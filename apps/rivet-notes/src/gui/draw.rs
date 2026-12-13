@@ -815,7 +815,7 @@ impl NotesApp {
             // Not while a list of suggestions under the caret has Enter and Tab.
             let caret = if focused { egui::TextEdit::load_state(&ctx, body_id).and_then(|s| s.cursor.char_range()).map(|r| super::journal::byte_of(&d.body, r.primary.index.0)) } else { None };
             let suggesting = caret.is_some_and(|c| {
-                crate::slash::typing(&d.body, c).is_some_and(|(at, q)| self.slash_hide != Some(at) && !crate::slash::matches(&q, todos_on).is_empty())
+                crate::slash::typing(&d.body, c).is_some_and(|(at, q)| self.slash_hide != Some(at) && !crate::slash::matches_in(&q, todos_on, crate::slash::bullet_at(&d.body, at).is_some()).is_empty())
                     || crate::links::typing_link(&d.body, c).is_some_and(|(at, typed)| self.link_hide != Some(at) && !link_suggestions(&self.notes, &d.path, &typed).is_empty())
             });
             if focused && !suggesting && self.task_pop.is_none() && super::journal::keys(&ctx, body_id, &mut d.body, &mut self.folds, &d.path, live_on, zoom) {
@@ -990,7 +990,7 @@ impl NotesApp {
                         && let Some((start, q)) = crate::slash::typing(&d.body, c)
                         && self.slash_hide != Some(start)
                     {
-                        let items = crate::slash::matches(&q, todos_on);
+                        let items = crate::slash::matches_in(&q, todos_on, crate::slash::bullet_at(&d.body, start).is_some());
                         if !items.is_empty() {
                             let n = items.len();
                             let (up, down, enter, esc) = ctx.input_mut(|i| {
@@ -1174,7 +1174,7 @@ impl NotesApp {
                         let c = d.body.char_indices().nth(cc.index.0).map(|(b, _)| b).unwrap_or(d.body.len());
                         match crate::slash::typing(&d.body, c) {
                             Some((start, q)) if self.slash_hide != Some(start) => {
-                                let items = crate::slash::matches(&q, todos_on);
+                                let items = crate::slash::matches_in(&q, todos_on, crate::slash::bullet_at(&d.body, start).is_some());
                                 if !items.is_empty() {
                                     let at = out.galley.pos_from_cursor(cc).translate(out.galley_pos.to_vec2());
                                     if let Some(k) = slash_popup(&ctx, at.left_bottom() + Vec2::new(0.0, 4.0), &items, &mut self.slash_sel) {
@@ -1191,6 +1191,10 @@ impl NotesApp {
                         }
                     }
                     d.live_boxes = super::live_edit::code_panels(ui, &d.body, &out, &live_look, panels_under);
+                    #[cfg(test)]
+                    {
+                        d.laid = Some((out.galley.clone(), out.galley_pos));
+                    }
                     // ---- line handles: drag a line (with what's nested under it) somewhere else
                     if !d.body.is_empty() {
                         let gx = out.galley_pos.x;
@@ -2727,6 +2731,154 @@ mod tests {
         e.pass(vec![egui::Event::Paste("- Ship the fix ^k3x9qa\n".into())]);
         e.settle();
         assert_eq!(e.text(), "- Lunch\n- Ship the fix ^k3x9qa\n");
+    }
+
+    /// Where character `c` of the note was laid out last pass: its row's rect.
+    fn glyph(e: &Editor, c: usize) -> Rect {
+        let (g, at) = e.app.doc.as_ref().unwrap().laid.clone().expect("not laid out");
+        g.pos_from_cursor(egui::text::CCursor::new(c)).translate(at.to_vec2())
+    }
+
+    const RICH: &str = "Intro.\n\n- ## Plan ^plan01\n\t- [ ] call the bank\n- > said so\n- ![shot](shot.png)\n- words\n  more words\n\n  A second paragraph.\n\n  ```rust\n  fn x() {}\n  ```\n\n  | A | B |\n  | - | - |\n  | 1 | 2 |\n- last\n";
+
+    fn rich(name: &str) -> Editor {
+        let mut e = Editor::new(name, RICH);
+        let dir = e.app.doc.as_ref().unwrap().path.parent().unwrap().to_path_buf();
+        rivet_kit::save_png(&dir.join("shot.png"), &egui::ColorImage::filled([80, 40], egui::Color32::from_rgb(200, 80, 40))).unwrap();
+        e.app.s.live_mode = true;
+        e.app.rescan();
+        e.settle();
+        e
+    }
+
+    #[test]
+    fn blocks_inside_bullets_open_and_save_byte_for_byte() {
+        let mut e = rich("rich-trip");
+        assert_eq!(file_bytes(&e), RICH);
+        // The caret on every line, and off it again, writes nothing.
+        let mut at = 0;
+        for l in RICH.split_inclusive('\n') {
+            e.select(at, at);
+            e.select(at + l.trim_end().len(), at + l.trim_end().len());
+            at += l.chars().count();
+        }
+        e.select(0, 0);
+        assert_eq!(file_bytes(&e), RICH);
+        // So does folding and opening a bullet with blocks under it, and zooming into it.
+        let words = RICH.find("words").unwrap();
+        e.select(words, words);
+        key(&mut e, egui::Key::ArrowUp, egui::Modifiers::COMMAND);
+        key(&mut e, egui::Key::ArrowDown, egui::Modifiers::COMMAND);
+        e.select(0, 0);
+        e.click(bullet_dot(&e, 6).center(), egui::PointerButton::Primary);
+        assert_eq!(zoomed(&e), Some(6));
+        key(&mut e, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!(file_bytes(&e), RICH);
+        // And Source mode shows the same bytes.
+        e.app.s.live_mode = false;
+        e.settle();
+        assert_eq!(file_bytes(&e), RICH);
+        // rivet-md reads it as one list whose items hold the blocks.
+        let blocks = rivet_md::parse(RICH);
+        let rivet_md::Block::List(items) = &blocks[1] else { panic!("{blocks:?}") };
+        assert_eq!((items[0].heading, items[2].quote, items[4].more.len(), blocks.len()), (2, true, 3, 2));
+    }
+
+    #[test]
+    fn blocks_inside_bullets_draw_in_line_with_their_words() {
+        let mut e = rich("rich-draw");
+        let ch = |b: usize| RICH[..b].chars().count();
+        let x = |e: &Editor, s: &str| glyph(e, ch(RICH.find(s).unwrap())).left();
+        // Words, more words, the second paragraph, the code and the table start in one column.
+        let col = x(&e, "words");
+        for s in ["more words", "A second", "fn x", "| A"] {
+            assert!((x(&e, s) - col).abs() < 1.5, "{s:?} at {} against {col}", x(&e, s));
+        }
+        // A nested todo's words are a level further in; the heading's words in the first column.
+        assert!(x(&e, "call") > col + 15.0);
+        assert!((x(&e, "Plan") - col).abs() < 3.0, "Plan at {} against {col}", x(&e, "Plan"));
+        // The heading is drawn at a heading's size.
+        let plan = glyph(&e, ch(RICH.find("Plan").unwrap()));
+        let call = glyph(&e, ch(RICH.find("call").unwrap()));
+        assert!(plan.height() > call.height() * 1.2, "{plan:?} {call:?}");
+        // The quote's bar stands in the words' column, its words just after it, as a quote does.
+        assert!((x(&e, "> said") - col).abs() < 1.5);
+        assert!(x(&e, "said") > col && x(&e, "said") < col + 20.0);
+        // Each bullet's dot sits beside its first line.
+        for (line, s) in [(2, "Plan"), (4, "said"), (6, "words")] {
+            let dot = bullet_dot(&e, line);
+            let row = glyph(&e, ch(RICH.find(s).unwrap()));
+            assert!(dot.center().y > row.top() && dot.center().y < row.bottom(), "line {line}: {dot:?} {row:?}");
+            assert!(dot.center().x < col);
+        }
+        // The picture bullet: a row as tall as the picture, its dot at the picture's top.
+        let pic = glyph(&e, ch(RICH.find("![shot]").unwrap()));
+        assert!(pic.height() > 40.0, "{pic:?}");
+        assert!(bullet_dot(&e, 5).center().y < pic.top() + 30.0);
+        // Folded, what's under the bullet takes no room; its first paragraph stays.
+        let words = RICH.find("words").unwrap();
+        e.select(words, words);
+        key(&mut e, egui::Key::ArrowUp, egui::Modifiers::COMMAND);
+        e.select(0, 0);
+        assert!(glyph(&e, ch(RICH.find("more words").unwrap())).height() > 5.0);
+        assert!(glyph(&e, ch(RICH.find("A second").unwrap())).height() < 1.0);
+        assert!(glyph(&e, ch(RICH.find("fn x").unwrap())).height() < 1.0);
+        e.select(words, words);
+        key(&mut e, egui::Key::ArrowDown, egui::Modifiers::COMMAND);
+        e.select(0, 0);
+        // Zoomed in: what's under it moves out to the page's edge.
+        e.click(bullet_dot(&e, 6).center(), egui::PointerButton::Primary);
+        let left = e.app.doc.as_ref().unwrap().laid.as_ref().unwrap().1.x;
+        assert!(x(&e, "A second") - left < 3.0, "{} against {left}", x(&e, "A second"));
+        assert!(x(&e, "fn x") - left < 3.0);
+    }
+
+    #[test]
+    fn keys_and_links_work_on_bullets_holding_blocks() {
+        let mut e = rich("rich-keys");
+        let ctx = e.ctx.clone();
+        // A link to the code under a bullet: its ID goes under the code, still the bullet's.
+        e.app.copy_bullet_link(&ctx, 11, false);
+        e.settle();
+        let id = e.text().split("  ^").nth(1).and_then(|r| r.split('\n').next()).expect("no ID").to_string();
+        assert!(e.text().contains(&format!("  ```\n\n  ^{id}\n\n  | A")), "{}", e.text());
+        assert_eq!(crate::outline::find(&e.text(), &format!("^{id}")), Some(11));
+        // A heading bullet's link is to the bullet, by its ID.
+        e.app.copy_bullet_link(&ctx, 2, false);
+        e.settle();
+        assert_eq!(e.copied.last().map(String::as_str), Some("[[note#^plan01]]"));
+        let with_id = e.text();
+        // Alt+Up moves the bullet, blocks and all; Alt+Down puts it back.
+        let words = with_id.find("words").unwrap();
+        e.select(words, words);
+        key(&mut e, egui::Key::ArrowUp, egui::Modifiers::ALT);
+        assert!(e.text().starts_with("Intro.\n\n- ## Plan ^plan01\n\t- [ ] call the bank\n- > said so\n- words\n  more words\n"), "{}", e.text());
+        e.time += 2.0;
+        e.settle();
+        key(&mut e, egui::Key::ArrowDown, egui::Modifiers::ALT);
+        assert_eq!(e.text(), with_id);
+        // Tab and Shift+Tab: in and out with everything under it.
+        e.time += 2.0;
+        e.settle();
+        let at = e.text().find("words").unwrap();
+        e.select(at, at);
+        key(&mut e, egui::Key::Tab, egui::Modifiers::NONE);
+        assert!(e.text().contains("\t- words\n\t  more words\n\n\t  A second paragraph.\n\n\t  ```rust\n\t  fn x() {}\n"), "{}", e.text());
+        key(&mut e, egui::Key::Tab, egui::Modifiers::SHIFT);
+        assert_eq!(e.text(), with_id);
+        // Enter on a line under a bullet keeps its column; on an empty one, it leaves.
+        let more = with_id.find("more words").unwrap() + 10;
+        e.select(more, more);
+        type_text(&mut e, "");
+        key(&mut e, egui::Key::Enter, egui::Modifiers::NONE);
+        type_text(&mut e, "and more");
+        assert!(e.text().contains("  more words\n  and more\n"), "{}", e.text());
+        // The slash menu on a bullet's words: Heading 2 makes it a heading.
+        let last = e.text().find("- last").unwrap() + 6;
+        e.select(last, last);
+        type_text(&mut e, " /h2");
+        key(&mut e, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(e.text().ends_with("- ## last\n"), "{}", e.text());
     }
 
     #[test]

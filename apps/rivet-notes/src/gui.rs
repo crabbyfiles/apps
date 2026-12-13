@@ -70,6 +70,9 @@ struct Doc {
     live_held: Option<(usize, u8)>,
     /// Live mode: where the check boxes were drawn last frame, and the byte each ticks.
     live_boxes: Vec<(egui::Rect, live_edit::Hit)>,
+    /// Checks: the note's text as last laid out, and where.
+    #[cfg(test)]
+    laid: Option<(std::sync::Arc<egui::Galley>, egui::Pos2)>,
     /// A press on one of those: the text's caret and whether it had the keyboard, put back
     /// every frame until the button comes up, so the release doesn't click into the text.
     live_hold: Option<(Option<egui::text_edit::TextEditState>, bool)>,
@@ -718,6 +721,8 @@ impl NotesApp {
             grip: None,
             live_held: None,
             live_boxes: Vec::new(),
+            #[cfg(test)]
+            laid: None,
             live_hold: None,
             flash: None,
             scroll_to: None,

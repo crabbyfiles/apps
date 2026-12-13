@@ -17,6 +17,10 @@ pub enum Kind {
     Divider,
     Link,
     Date,
+    /// More words under a journal bullet, after a blank line.
+    Text,
+    /// A table under a journal bullet.
+    Table,
 }
 
 pub struct Item {
@@ -45,6 +49,21 @@ pub const ITEMS: [Item; 13] = [
     Item { kind: Kind::Date, label: "Today's date", words: "date today now", mark: "D", hint: "Insert today's date" },
 ];
 
+/// What the menu offers only on a journal bullet's words: blocks written under it.
+pub const UNDER: [Item; 2] = [Item { kind: Kind::Text, label: "Paragraph", words: "text paragraph words note more", mark: "\u{b6}", hint: "More words under this bullet" }, Item { kind: Kind::Table, label: "Table", words: "table grid columns rows", mark: "\u{229e}", hint: "Rows and columns" }];
+
+/// The list kinds, which a journal bullet already is.
+fn is_list(kind: Kind) -> bool {
+    matches!(kind, Kind::Bullet | Kind::Numbered | Kind::Journal | Kind::Divider)
+}
+
+/// The bullet whose words the `/` at `slash` is typed in.
+pub fn bullet_at(body: &str, slash: usize) -> Option<crate::outline::Bullet> {
+    let line_start = body[..slash].rfind('\n').map(|i| i + 1).unwrap_or(0);
+    let n = body[..line_start].matches('\n').count();
+    crate::outline::bullets(body).into_iter().find(|b| b.line == n && b.marker.len() == 1 && line_start + b.text_at <= slash)
+}
+
 /// A `/` being typed at the cursor: where the `/` is, and what's typed after it.
 pub fn typing(body: &str, cursor: usize) -> Option<(usize, String)> {
     let cursor = cursor.min(body.len());
@@ -69,11 +88,22 @@ pub fn typing(body: &str, cursor: usize) -> Option<(usize, String)> {
 }
 
 /// The items matching `query`, best first (Super todo only with that module on).
+#[cfg(test)]
 pub fn matches(query: &str, super_todos: bool) -> Vec<&'static Item> {
+    matches_in(query, super_todos, false)
+}
+
+/// [`matches`], on a journal bullet's words (`in_bullet`) or not: on one, the menu offers
+/// what a bullet's words can be (a heading, a todo, a quote) and blocks to write under it
+/// (more words, code, a table), not lists.
+pub fn matches_in(query: &str, super_todos: bool, in_bullet: bool) -> Vec<&'static Item> {
     let q = query.trim().to_lowercase();
+    let under: &[Item] = if in_bullet { &UNDER } else { &[] };
     let mut scored: Vec<(i32, &Item)> = ITEMS
         .iter()
+        .chain(under)
         .filter(|i| super_todos || i.kind != Kind::SuperTodo)
+        .filter(|i| !(in_bullet && is_list(i.kind)))
         .filter_map(|i| {
             if q.is_empty() {
                 return Some((0, i));
@@ -97,8 +127,16 @@ pub fn matches(query: &str, super_todos: bool) -> Vec<&'static Item> {
 /// `body` with the `/query` at `slash..end` turned into `kind`, and where the cursor goes (a
 /// character index).
 pub fn apply(body: &str, slash: usize, end: usize, kind: Kind, todo_tag: &str, today: &str) -> (String, usize) {
+    if !matches!(kind, Kind::Link | Kind::Date)
+        && let Some(b) = bullet_at(body, slash)
+    {
+        return apply_on_bullet(body, slash, end, kind, todo_tag, &b);
+    }
     let line_start = body[..slash].rfind('\n').map(|i| i + 1).unwrap_or(0);
     let at_start = body[line_start..slash].trim().is_empty();
+    // On an indented line (under a bullet), the lines it adds are indented as much.
+    let ws = &body[line_start..slash];
+    let ws = if at_start { ws } else { "" };
     // Line kinds go on a line of their own.
     let nl = if at_start { "" } else { "\n" };
     let (insert, back): (String, usize) = match kind {
@@ -115,8 +153,10 @@ pub fn apply(body: &str, slash: usize, end: usize, kind: Kind, todo_tag: &str, t
             (format!("{nl}- [ ] {tail}"), n)
         }
         Kind::Quote => (format!("{nl}> "), 0),
-        Kind::Code => (format!("{nl}```\n\n```"), 4),
+        Kind::Code => (format!("{nl}```\n{ws}\n{ws}```"), 4 + ws.chars().count()),
         Kind::Divider => (format!("{nl}---\n"), 0),
+        Kind::Text => (format!("{nl}\n"), 0),
+        Kind::Table => (format!("{nl}| | |\n{ws}| --- | --- |\n{ws}| | |"), 0),
         Kind::Link => ("[[".to_string(), 0),
         Kind::Date => (today.to_string(), 0),
     };
@@ -126,6 +166,77 @@ pub fn apply(body: &str, slash: usize, end: usize, kind: Kind, todo_tag: &str, t
     out.push_str(&body[end..]);
     let cursor = body[..slash].chars().count() + insert.chars().count() - back;
     (out, cursor)
+}
+
+/// The `/query` on a bullet's words turned into `kind`: a heading, quote or todo changes the
+/// bullet's words in place; more words, code and a table go under it, in line with its words.
+fn apply_on_bullet(body: &str, slash: usize, end: usize, kind: Kind, todo_tag: &str, b: &crate::outline::Bullet) -> (String, usize) {
+    let line_start = body[..slash].rfind('\n').map(|i| i + 1).unwrap_or(0);
+    // The `/query` goes, with the space before it when it's after words.
+    let cut = if body[..slash].ends_with(' ') && slash > line_start + b.text_at { slash - 1 } else { slash };
+    let mut text = format!("{}{}", &body[..cut], &body[end..]);
+    let mut cursor = cut;
+    let line_end = text[line_start..].find('\n').map(|i| line_start + i).unwrap_or(text.len());
+    let words_at = (line_start + b.text_at).min(line_end);
+    let mark_at = line_start + b.ws.len() + b.marker.len() + 1;
+    // The words' own heading or quote mark gives way to the new one.
+    let words = &text[words_at..line_end];
+    let old = match words.bytes().take_while(|c| *c == b'#').count() {
+        n @ 1..=6 if words[n..].starts_with(' ') => n + 1,
+        _ if words.starts_with("> ") => 2,
+        _ => 0,
+    };
+    let mut put = |text: &mut String, at: usize, cut: usize, s: &str| {
+        text.replace_range(at..at + cut, s);
+        if cursor >= at + cut {
+            cursor = cursor + s.len() - cut;
+        } else if cursor > at {
+            cursor = at + s.len();
+        }
+    };
+    let ind = format!("{}{}", b.ws, " ".repeat(b.marker.len() + 1));
+    match kind {
+        Kind::H1 | Kind::H2 | Kind::H3 | Kind::Quote => {
+            let mark = match kind {
+                Kind::H1 => "# ",
+                Kind::H2 => "## ",
+                Kind::H3 => "### ",
+                _ => "> ",
+            };
+            put(&mut text, words_at, old, mark);
+        }
+        Kind::Task | Kind::SuperTodo => {
+            if b.mark.is_none() {
+                put(&mut text, mark_at, 0, "[ ] ");
+            }
+            if kind == Kind::SuperTodo {
+                let e = text[line_start..].find('\n').map(|i| line_start + i).unwrap_or(text.len());
+                let tag = format!(" #{todo_tag}");
+                if !text[line_start..e].contains(&tag) {
+                    text.insert_str(e, &tag);
+                }
+            }
+        }
+        Kind::Code | Kind::Text | Kind::Table => {
+            // Under the bullet's first paragraph, before anything else under it.
+            let lines: Vec<&str> = text.split('\n').collect();
+            let first = crate::outline::bullets(&text).into_iter().find(|x| x.line == b.line).map(|x| x.lead_end).unwrap_or(b.line);
+            let at: usize = lines.iter().take(first + 1).map(|l| l.len() + 1).sum::<usize>() - 1;
+            let (insert, back) = match kind {
+                Kind::Code => (format!("\n{ind}```\n{ind}\n{ind}```"), ind.len() + 4),
+                Kind::Text => (format!("\n\n{ind}"), 0),
+                _ => (format!("\n\n{ind}| | |\n{ind}| --- | --- |\n{ind}| | |"), 0),
+            };
+            text.insert_str(at, &insert);
+            cursor = at + insert.len() - back;
+            if kind == Kind::Table {
+                cursor = at + 2 + ind.len() + 2;
+            }
+        }
+        _ => {}
+    }
+    let c = text[..cursor.min(text.len())].chars().count();
+    (text, c)
 }
 
 #[cfg(test)]
@@ -156,5 +267,34 @@ mod tests {
         let (t, c) = apply("/su", 0, 3, Kind::SuperTodo, "task", "x");
         assert_eq!(t, "- [ ]  #task");
         assert_eq!(c, 6);
+    }
+
+    #[test]
+    fn on_a_bullet_the_menu_changes_it_or_writes_under_it() {
+        let t = "- Plan /h2\n";
+        assert!(bullet_at(t, 7).is_some() && bullet_at("Plan /h2", 5).is_none());
+        let kinds = |q: &str, b: bool| matches_in(q, false, b).iter().map(|i| i.kind).collect::<Vec<_>>();
+        assert!(!kinds("", true).contains(&Kind::Journal) && kinds("", true).contains(&Kind::Table) && kinds("", true).contains(&Kind::Text));
+        assert!(kinds("", false).contains(&Kind::Journal) && !kinds("", false).contains(&Kind::Table));
+        assert_eq!(kinds("para", true)[0], Kind::Text);
+        let put = |text: &str, kind: Kind| {
+            let slash = text.find('/').unwrap();
+            let end = text[slash..].find('\n').map(|e| slash + e).unwrap_or(text.len());
+            let (out, c) = apply(text, slash, end, kind, "task", "x");
+            let b = out.char_indices().nth(c).map(|(b, _)| b).unwrap_or(out.len());
+            format!("{}‸{}", &out[..b], &out[b..])
+        };
+        assert_eq!(put("- Plan /h2\n", Kind::H2), "- ## Plan‸\n");
+        assert_eq!(put("- /h1\n", Kind::H1), "- # ‸\n");
+        assert_eq!(put("- ## Plan /h3", Kind::H3), "- ### Plan‸");
+        assert_eq!(put("- call /todo", Kind::Task), "- [ ] call‸");
+        assert_eq!(put("\t- [ ] said /quote", Kind::Quote), "\t- [ ] > said‸");
+        assert_eq!(put("- call /code\n- next\n", Kind::Code), "- call\n  ```\n  ‸\n  ```\n- next\n");
+        assert_eq!(put("- call /para\n- next\n", Kind::Text), "- call\n\n  ‸\n- next\n");
+        assert_eq!(put("\t- call /table", Kind::Table), "\t- call\n\n\t  | ‸| |\n\t  | --- | --- |\n\t  | | |");
+        // Under the bullet's first paragraph, before what's already under it.
+        assert_eq!(put("- call /code\n  on and on\n\n  More.\n", Kind::Code), "- call\n  on and on\n  ```\n  ‸\n  ```\n\n  More.\n");
+        // On an indented line under a bullet, code stays indented.
+        assert_eq!(put("- a\n  /code", Kind::Code), "- a\n  ```\n  ‸\n  ```");
     }
 }

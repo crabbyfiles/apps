@@ -81,7 +81,7 @@ note.
   it, past the bullet before or after it at the same level. Enter
   on an empty bullet comes out a level, and at the top level it leaves the block: the empty
   line becomes the blank line before your next paragraph.
-- **Folding** (live mode): a bullet with bullets under it folds with Ctrl+Up and opens with
+- **Folding** (live mode): a bullet with bullets or blocks under it folds with Ctrl+Up and opens with
   Ctrl+Down, or with a click on the arrow left of it. A folded bullet wears a ring. The caret
   skips what's folded.
 - **Zooming** (live mode): click a bullet's dot, press Alt+Right on it, or right-click it for
@@ -122,6 +122,39 @@ note.
   (there's no common one); other apps show it as a list item starting with `[o]`.
 - **Migrate to Today** (right-click an open todo, with the Daily notes module on) marks it
   `[>]` and adds the same todo, with its tags and details, to the end of today's daily note.
+
+### Blocks inside a bullet
+
+A bullet's words can be more than a line of text, as CommonMark list items can, and every
+Markdown app reads them as a list item holding those blocks:
+
+| Written | Shows as |
+| --- | --- |
+| `- ## Monday` | a heading, with its bullet |
+| `- [ ] Call the bank` | a todo (or any signifier) |
+| `- > Ship small, ship often.` | a quote |
+| `- ![whiteboard](whiteboard.png)` | the picture, in line with the bullet's words |
+
+Under its first line, indented to where its words start, a bullet can hold more lines of its
+words, more paragraphs (after a blank line), a code block, a quote, a picture or a table:
+
+````markdown
+- Smoke test the build
+  It needs a clean profile, so:
+
+  ```sh
+  cargo run --release
+  ```
+````
+
+Live mode and the reading view draw each one as they would anywhere else, lined up with the
+bullet's words, with the bullet beside the first line. In live mode, as outside a bullet, a
+table shows as its Markdown; the reading view draws it as a table. Everything a bullet holds
+goes with it: folding hides what's under its first paragraph, zooming in shows it, and Tab,
+Shift+Tab and the move keys take it along. Enter on a line under a bullet starts the next line
+in the same column (Enter on an empty one leaves the bullet). The slash menu on a bullet's
+words offers what fits there: a heading, todo or quote changes the bullet itself, and
+**Paragraph**, **Code block** and **Table** start one under it.
 
 ### Links to a block
 
@@ -234,6 +267,9 @@ Type `/` at the start of a line (or after a space) for a menu of blocks: heading
 and numbered lists, a todo, a super todo (with that module on), a quote, a code block, a
 divider, a link to a note, or today's date, and a journal block. Keep typing to filter (`/h2`, `/code`); Up/Down
 choose, Enter or Tab adds it, Esc hides the menu. Used mid-line, line blocks start a new line.
+On a journal bullet's words the menu offers what a bullet can hold instead of lists: a heading,
+todo or quote turns the bullet into one, and a paragraph, code block or table starts under it
+(see Blocks inside a bullet).
 
 ## Attachments and pictures
 

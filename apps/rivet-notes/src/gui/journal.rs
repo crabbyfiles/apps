@@ -141,6 +141,23 @@ pub(super) fn keys(ctx: &egui::Context, id: egui::Id, body: &mut String, folds: 
                 Some(Some(outline::Edit { text: t, sel: (lo + 1, lo + 1) }))
             }
         }
+    } else if !on_bullet && lo == hi && b.marker.len() == 1 && take(Key::Enter, false, false, false) {
+        // On a line written under a bullet: the next line starts in line with it. An empty
+        // one leaves the bullet (inside its code, it stays).
+        let start = line_start(body, first);
+        let line = body[start..].split('\n').next().unwrap_or("");
+        let ws = &line[..line.len() - line.trim_start().len()];
+        let in_code = crate::live::analyze(body, None, None).blocks.iter().any(|k| k.inner.contains(&start));
+        let mut t = body.clone();
+        if line.trim().is_empty() && !in_code {
+            t.replace_range(start..start + line.len(), "\n");
+            Some(Some(outline::Edit { text: t, sel: (start + 1, start + 1) }))
+        } else {
+            let ws = ws[..ws.len().min(lo - start)].to_string();
+            t.insert_str(lo, &format!("\n{ws}"));
+            let c = lo + 1 + ws.len();
+            Some(Some(outline::Edit { text: t, sel: (c, c) }))
+        }
     } else {
         None
     };
@@ -186,7 +203,7 @@ pub(super) fn keep_caret_out(ctx: &egui::Context, id: egui::Id, body: &str, fold
     let starts: Vec<usize> = std::iter::once(0).chain(body.match_indices('\n').map(|(i, _)| i + 1)).collect();
     let end_of = |n: usize| starts.get(n + 1).map(|s| s - 1).unwrap_or(body.len());
     let from_below = before.map(|c| byte_of(body, c)).is_some_and(|b| line_at(body, b) > top.end);
-    let to = if from_below || top.end + 1 >= starts.len() { end_of(top.line) } else { starts[top.end + 1] };
+    let to = if from_below || top.end + 1 >= starts.len() { end_of(top.lead_end) } else { starts[top.end + 1] };
     let c = char_of(body, to);
     state.cursor.set_char_range(Some(egui::text::CCursorRange::one(egui::text::CCursor::new(c))));
     state.store(ctx, id);
