@@ -1,1 +1,1 @@
-- Pictures copied in at the same moment no longer show each other's thumbnails.
+- Pictures made in the same second no longer show each other's thumbnails.
