@@ -100,6 +100,7 @@ Portable $ARCH build, linked against glibc $GLIBC_LINK_VERSION rather than the b
 The program's highest GLIBC symbol is $BIN_GLIBC. Counting the keyboard libraries bundled in the AppImage, the artifacts need glibc $(cat dist/glibc-highest) or newer, which Ubuntu 22.04 and Debian 12 both have.
 Older systems can build from source: \`cargo build --release\`.
 EOF
+release_follow >> "dist/notes-$VERSION.md"
 
 git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag -a "$TAG" -m "Rivet Files $VERSION"
 echo "Built $APPIMAGE and dist/$NAME.tar.gz, tagged $TAG."

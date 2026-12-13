@@ -163,6 +163,11 @@ release_shot() {
     printf '%s\n\n' "$line" | sed -E "s#\]\([^)]*docs/screenshots/#](https://raw.githubusercontent.com/rivetsoft/apps/$2/docs/screenshots/#"
 }
 
+# The line that ends every release's notes: release_follow >> NOTES
+release_follow() {
+    printf '\n%s\n' "Follow along: [Mastodon](https://mastodon.social/@rivetsoft) · [X](https://x.com/rivetsoft) · [YouTube](https://www.youtube.com/@rivetsoft)"
+}
+
 # The app's version, from its Cargo.toml.
 app_version() {
     sed -n 's/^version = "\(.*\)"/\1/p' "$APP/Cargo.toml" | head -1
