@@ -1008,7 +1008,7 @@ impl RecapApp {
         ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
         let (rows, acts): (Vec<QuickRow>, Vec<Act>) = ranked.into_iter().map(|(_, r, a)| (r, a)).unzip();
         let find = self.symbol(ctx, &["edit-find-symbolic"]);
-        let text = QuickText { hint: "Find a meeting…", empty: "No matching meetings", legend: "Up/Down choose   ·   Enter open   ·   Esc close" };
+        let text = QuickText { hint: "Find a meeting…", empty: "No matching meetings", legend: "Up/Down choose   ·   Enter open   ·   Esc close", none: "" };
         match quick.show(ctx, "recap-quick", &rows, &text, find.as_ref()) {
             Some(QuickEvent::Pick(i)) => acts.get(i).cloned(),
             Some(QuickEvent::Close) => None,

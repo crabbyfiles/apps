@@ -39,6 +39,8 @@ pub struct QuickText<'a> {
     pub hint: &'a str,
     pub empty: &'a str,
     pub legend: &'a str,
+    /// What the panel says while nothing is typed and nothing is listed (empty: nothing).
+    pub none: &'a str,
 }
 
 impl QuickPanel {
@@ -199,11 +201,12 @@ impl QuickPanel {
                     }
                 });
             });
-            if rows.is_empty() {
+            let line = if self.query.trim().is_empty() { text.none } else { text.empty };
+            if rows.is_empty() && !line.is_empty() {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.add_space(10.0);
-                    ui.label(egui::RichText::new(text.empty).color(weak));
+                    ui.label(egui::RichText::new(line).color(weak));
                 });
                 ui.add_space(4.0);
             }

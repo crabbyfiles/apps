@@ -1227,7 +1227,7 @@ impl BookmarksApp {
                 QuickRow::Item { icon: self.icon_for(ctx, &link), name: link.title(), sub: format!("{} · {}", self.book.groups[*g].name, link.host()) }
             })
             .collect();
-        match q.show(ctx, "bookmarks-quick", &rows, &QuickText { hint: "Open a bookmark", empty: "No bookmarks match", legend: "Enter opens it in your browser" }, None) {
+        match q.show(ctx, "bookmarks-quick", &rows, &QuickText { hint: "Open a bookmark", empty: "No bookmarks match", legend: "Enter opens it in your browser", none: "" }, None) {
             Some(QuickEvent::Pick(i)) => {
                 if let Some((_, g, l)) = ranked.get(i) {
                     let url = self.book.groups[*g].links[*l].url.clone();
