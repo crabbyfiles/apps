@@ -604,6 +604,9 @@ impl NotesApp {
         let mut follow: Option<(String, Option<String>, bool)> = None;
         let mut bullet_act: Option<BulletAct> = None;
         let mut node_act: Option<NodeAct> = None;
+        // An in-app window over the note (Preferences, About, Reading view): nothing the note
+        // floats over the page (format bar, suggestions, a todo's popover) is drawn.
+        let covered = self.prefs_open || self.reading.is_some();
         // The selected node's menu, asked for from the keyboard: where its dot is.
         let mut node_menu_key: Option<Pos2> = None;
         // The selected node moved with Up or Down: scrolled to.
@@ -1060,7 +1063,8 @@ impl NotesApp {
                     // keyboard) where they were, so the line stays rendered.
                     let body_id = egui::Id::unique("note-body");
                     // A right-click on a node's dot selects it too (and opens its menu).
-                    let press = ctx.input(|i| if i.pointer.primary_pressed() || i.pointer.secondary_pressed() { i.pointer.interact_pos().map(|p| (p, i.pointer.secondary_pressed())) } else { None });
+                    // Not through a window over the note.
+                    let press = ctx.input(|i| if i.pointer.primary_pressed() || i.pointer.secondary_pressed() { i.pointer.interact_pos().map(|p| (p, i.pointer.secondary_pressed())) } else { None }).filter(|(p, _)| super::live_edit::on_note(&ctx, ui.layer_id(), *p));
                     let tick = press.and_then(|(p, right)| d.live_boxes.iter().find(|(r, h)| r.contains(p) && (!right || matches!(h, super::live_edit::Hit::Node(_)))).map(|(_, b)| b.clone()));
                     // A press anywhere else in the note (not on an open menu) lets go of the node.
                     if let Some((p, _)) = press
@@ -1299,7 +1303,7 @@ impl NotesApp {
                     // Ctrl+click on a link (in either mode) follows it; Ctrl over one shows a hand.
                     let ctrl = ctx.input(|i| i.modifiers.command);
                     if ctrl
-                        && let Some(p) = ctx.pointer_hover_pos()
+                        && let Some(p) = super::live_edit::pointer_on_note(ui)
                         && out.response.response.rect.contains(p)
                     {
                         let cc = out.galley.cursor_from_pos(p - out.galley_pos);
@@ -1312,7 +1316,7 @@ impl NotesApp {
                         }
                     }
                     // The suggestion list, under the cursor.
-                    let caret_after = out.cursor_range.filter(|_| ctx.memory(|m| m.has_focus(body_id))).map(|r| r.primary);
+                    let caret_after = out.cursor_range.filter(|_| !covered && ctx.memory(|m| m.has_focus(body_id))).map(|r| r.primary);
                     if let Some(cc) = caret_after {
                         let c = d.body.char_indices().nth(cc.index.0).map(|(b, _)| b).unwrap_or(d.body.len());
                         match link_suggest(&self.notes, &d.path, &d.body, c) {
@@ -1388,7 +1392,7 @@ impl NotesApp {
                         } else if held.is_some() {
                             held
                         } else if !down
-                            && let Some(p) = ctx.pointer_hover_pos()
+                            && let Some(p) = super::live_edit::pointer_on_note(ui)
                             && p.y >= clip.top()
                             && p.y <= clip.bottom()
                             && p.x >= gx - 34.0
@@ -1697,8 +1701,8 @@ impl NotesApp {
         let keep = self.fmt_bar.is_some_and(|r| ctx.pointer_hover_pos().is_some_and(|p| r.expand(6.0).contains(p)));
         // Not while the right-click menu is open: it would sit over the menu, and a press on the
         // menu would close it before its Copy or Cut could run.
-        let sel_rect = sel_rect.filter(|_| !egui::Popup::is_any_open(&ctx));
-        let keep = keep && !egui::Popup::is_any_open(&ctx);
+        let sel_rect = sel_rect.filter(|_| !covered && !egui::Popup::is_any_open(&ctx));
+        let keep = keep && !covered && !egui::Popup::is_any_open(&ctx);
         match (sel_rect, keep) {
             (Some((top, bottom, clip)), _) => {
                 if let Some(f) = self.format_bar(&ctx, top, bottom, clip) {
@@ -1725,7 +1729,7 @@ impl NotesApp {
         if wrote_other {
             self.rescan();
         }
-        if todos_on {
+        if todos_on && !covered {
             self.task_popover(&ctx);
         }
         if let Some((t, s, whole)) = follow {
@@ -2627,6 +2631,8 @@ mod tests {
         mods: egui::Modifiers,
         /// The last full screen the window asked the compositor for.
         fullscreen: Option<bool>,
+        /// The pointer's shape after the last pass.
+        cursor: egui::CursorIcon,
     }
 
     impl Editor {
@@ -2638,7 +2644,7 @@ mod tests {
             let cc = eframe::CreationContext::_new_kittest(ctx.clone());
             let mut app = crate::gui::NotesApp::new(&cc, Some(dir.clone()), Some(dir.join("shot.png")));
             app.open_note(&dir.join("note.md"));
-            let mut e = Editor { app, ctx, frame: eframe::Frame::_new_kittest(), time: 0.0, copied: Vec::new(), paste_asked: false, screen: egui::vec2(1100.0, 700.0), mods: egui::Modifiers::NONE, fullscreen: None };
+            let mut e = Editor { app, ctx, frame: eframe::Frame::_new_kittest(), time: 0.0, copied: Vec::new(), paste_asked: false, screen: egui::vec2(1100.0, 700.0), mods: egui::Modifiers::NONE, fullscreen: None, cursor: egui::CursorIcon::Default };
             e.settle();
             e
         }
@@ -2656,6 +2662,7 @@ mod tests {
                 app.ui(ui, frame);
             });
             out.textures_delta.clear();
+            self.cursor = out.platform_output.cursor_icon;
             for c in &out.platform_output.commands {
                 if let egui::OutputCommand::CopyText(t) = c {
                     self.copied.push(t.clone());
@@ -3087,6 +3094,41 @@ mod tests {
         key(&mut e, egui::Key::Escape, egui::Modifiers::NONE);
         e.select(DAY.len() - 2, DAY.len() - 2);
         assert!(guides(&e).is_empty());
+    }
+
+    #[test]
+    fn nothing_in_the_note_pokes_through_a_window_over_it() {
+        use super::super::live_edit::Hit;
+        let mut e = Editor::new("covered", DAY);
+        e.app.s.live_mode = true;
+        e.settle();
+        let dot = bullet_dot(&e, 3);
+        // Uncovered, the pointer on a bullet's dot: its ring, the line's handle and fold arrow, a hand.
+        e.pass(vec![egui::Event::PointerMoved(dot.center())]);
+        e.settle();
+        let d = e.app.doc.as_ref().unwrap();
+        assert_eq!(d.nodes.hover, Some(3));
+        assert!(d.grip.is_some());
+        assert!(d.live_boxes.iter().any(|(_, h)| *h == Hit::Fold(3)));
+        assert_eq!(e.cursor, egui::CursorIcon::PointingHand);
+        // Preferences open over that spot: none of it.
+        e.app.prefs_open = true;
+        e.pass(vec![egui::Event::PointerMoved(dot.center() + egui::vec2(1.0, 0.0))]);
+        e.settle();
+        assert_ne!(e.ctx.layer_id_at(dot.center()), Some(egui::LayerId::background()), "Preferences doesn't cover the bullet");
+        let d = e.app.doc.as_ref().unwrap();
+        assert_eq!(d.nodes.hover, None, "the node's ring shows through Preferences");
+        assert!(d.grip.is_none(), "the line's handle shows through Preferences");
+        assert!(!d.live_boxes.iter().any(|(_, h)| *h == Hit::Fold(3)), "the fold arrow shows through Preferences");
+        let grip_widgets: Vec<Rect> = e.ctx.viewport(|v| v.prev_pass.widgets.layers().filter(|(l, _)| l.id == egui::Id::unique("line-grip")).flat_map(|(_, w)| w.iter().map(|w| w.rect).collect::<Vec<_>>()).collect());
+        assert!(grip_widgets.is_empty(), "the handle's area was drawn: {grip_widgets:?}");
+        // (Preferences' own rows may show a hand there; the handle's grab never shows.)
+        assert_ne!(e.cursor, egui::CursorIcon::Grab);
+        // A click there is Preferences', not the note's.
+        e.click(dot.center(), egui::PointerButton::Primary);
+        assert_eq!(e.app.doc.as_ref().unwrap().node, None);
+        assert_eq!(zoomed(&e), None);
+        assert_eq!(e.text(), DAY);
     }
 
     #[test]

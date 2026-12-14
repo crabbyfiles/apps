@@ -588,6 +588,7 @@ mod tests {
     #[test]
     fn selection_found_through_the_index() {
         use super::*;
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("rivet-sel-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         for n in ["b.txt", "a.txt", "c.txt", ".hidden"] {
@@ -627,6 +628,8 @@ mod tests {
     }
     #[test]
     fn mime_guess() {
+        // The database is read from XDG_DATA_DIRS, which other tests change.
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let db = crate::mime::MimeDb::load();
         let g = |n: &str| db.guess(std::path::Path::new(n), false, false);
         assert_eq!(g("/nonexistent/x.png"), "image/png");

@@ -489,7 +489,7 @@ impl NotesApp {
         if triggers.is_empty() {
             return hits;
         }
-        let hover_line = ui.ctx().pointer_hover_pos().filter(|p| out.response.response.rect.contains(*p)).map(|p| {
+        let hover_line = super::live_edit::pointer_on_note(ui).filter(|p| out.response.response.rect.contains(*p)).map(|p| {
             let cc = out.galley.cursor_from_pos(p - out.galley_pos);
             let b = text.char_indices().nth(cc.index.0).map(|(b, _)| b).unwrap_or(text.len());
             text[..b].matches('\n').count()
@@ -509,7 +509,7 @@ impl NotesApp {
             let row = out.galley.pos_from_cursor(CCursor::new(text[..here].chars().count())).translate(out.galley_pos.to_vec2());
             let right = out.response.response.rect.right();
             let r = Rect::from_center_size(Pos2::new(right - 16.0, row.center().y), Vec2::new(26.0, 20.0));
-            let pointer_on = ui.ctx().pointer_hover_pos().is_some_and(|p| r.contains(p));
+            let pointer_on = super::live_edit::pointer_on_note(ui).is_some_and(|p| r.contains(p));
             let v = ui.visuals();
             let p = ui.painter();
             // An arrow: open the task's panel.
