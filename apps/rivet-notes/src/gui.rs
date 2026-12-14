@@ -3,6 +3,7 @@
 //! apps' shared look: theme and desktop colors, icons, fonts, in-app windows.
 
 mod draw;
+mod graph_view;
 mod journal;
 
 pub(crate) use journal::parse_target;
@@ -233,6 +234,11 @@ pub struct NotesApp {
     going: bool,
     /// Where a template put the caret: the note, and a byte in its text.
     caret_at: Option<(PathBuf, usize)>,
+    /// The Graph page is showing (instead of a note), and its state, kept while it's closed.
+    graph_open: bool,
+    graph: graph_view::GraphPage,
+    /// Peek's Graph card.
+    peek_graph: graph_view::GraphView,
 }
 
 const SAVE_AFTER: f64 = 1.0;
@@ -379,6 +385,9 @@ impl NotesApp {
             forward: Vec::new(),
             going: false,
             caret_at: None,
+            graph_open: false,
+            graph: Default::default(),
+            peek_graph: Default::default(),
             memories_offer: if checking { std::env::var("RIVET_NOTES_MEMORIES").ok().filter(|v| v == "offer").map(|_| vault::rivet_memories()) } else { None },
             cloud: if checking {
                 crate::cloud::Ui::sample()
@@ -534,6 +543,24 @@ impl NotesApp {
         {
             app.todo_page = true;
             app.s.todo_board = k == "board";
+        }
+        // Test hooks for checks: RIVET_NOTES_GRAPH=vault|note opens the Graph page (note: the open
+        // note's neighbors); RIVET_NOTES_GRAPH_SEARCH=words searches it; RIVET_NOTES_GRAPH_SHOW=
+        // tags,folders,depth2,no-orphans,templates,no-daily sets what it shows.
+        if checking && let Ok(g) = std::env::var("RIVET_NOTES_GRAPH") {
+            for w in std::env::var("RIVET_NOTES_GRAPH_SHOW").unwrap_or_default().split(',') {
+                match w.trim() {
+                    "tags" => app.s.graph_tags = true,
+                    "folders" => app.s.graph_folder_colors = true,
+                    "depth2" => app.s.graph_depth = 2,
+                    "no-orphans" => app.s.graph_orphans = false,
+                    "templates" => app.s.graph_templates = true,
+                    "no-daily" => app.s.graph_daily = false,
+                    _ => {}
+                }
+            }
+            app.toggle_graph(g == "note");
+            app.graph.search = std::env::var("RIVET_NOTES_GRAPH_SEARCH").unwrap_or_default();
         }
         app.resolve_hook();
         // Test hook for checks: RIVET_NOTES_RETITLE with RIVET_NOTES_WRITE renames the open note
@@ -700,6 +727,7 @@ impl NotesApp {
 
     fn open_note(&mut self, p: &Path) {
         self.todo_page = false;
+        self.graph_open = false;
         self.comparing = None;
         self.task_pop = None;
         if self.doc.as_ref().is_some_and(|d| d.path == p) {
@@ -1236,6 +1264,14 @@ impl NotesApp {
                 self.prompt = Some(Prompt::Delete(p));
             }
         }
+        // Ctrl+G: the graph of the vault. Esc closes it, when nothing else has the keyboard.
+        let (graph, esc) = ctx.input_mut(|i| (i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::G)), self.graph_open && self.quick.is_none() && !typing && i.consume_key(Modifiers::NONE, Key::Escape)));
+        if graph && self.vault.is_some() {
+            self.toggle_graph(false);
+        }
+        if esc {
+            self.graph_open = false;
+        }
     }
 
     /// The menus, written once: drawn as the menu bar, or shown on the panel by Rivet Shell's
@@ -1351,6 +1387,9 @@ impl NotesApp {
             m.separator();
             if m.item("Reading View", "Ctrl+Space", self.doc.is_some()) {
                 self.toggle_reading(ctx);
+            }
+            if m.check("Graph", "Ctrl+G", self.graph_open) {
+                self.toggle_graph(self.graph_open && self.graph.local);
             }
             if m.item("Reload Vault", "F5", true) {
                 self.rescan();
@@ -1543,10 +1582,12 @@ impl eframe::App for NotesApp {
                     self.prompt = Some(Prompt::Conflict);
                 } else {
                     let p = d.path.clone();
+                    let graph = self.graph_open;
                     self.doc = None;
                     if p.exists() {
                         self.open_note(&p);
                     }
+                    self.graph_open = graph;
                 }
             }
             ctx.request_repaint_after(std::time::Duration::from_secs(5));

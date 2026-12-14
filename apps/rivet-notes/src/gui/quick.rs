@@ -27,6 +27,7 @@ enum Cmd {
     Todos,
     SuperTodo,
     Reading,
+    Graph(bool),
     Sidebar,
     Peek,
     Properties,
@@ -76,6 +77,8 @@ impl NotesApp {
         add("Todos", "Todos Page", "", None, Cmd::Todos, has_vault && self.s.super_todos);
         add("Todos", "Make Super Todo", "Shift+Ctrl+T", None, Cmd::SuperTodo, has_doc && self.s.super_todos);
         add("View", "Reading View", "Ctrl+Space", None, Cmd::Reading, has_doc);
+        add("View", "Graph", "Ctrl+G", None, Cmd::Graph(false), has_vault);
+        add("View", "Graph of This Note", "", None, Cmd::Graph(true), has_doc);
         add("View", "Sidebar", "F9", Some(self.s.show_sidebar), Cmd::Sidebar, true);
         add("View", "Peek", "F11", Some(self.s.show_peek), Cmd::Peek, true);
         add("View", "Properties", "", Some(self.s.show_properties), Cmd::Properties, true);
@@ -225,6 +228,10 @@ impl NotesApp {
             }
             Cmd::SuperTodo => self.make_super_todo(),
             Cmd::Reading => self.toggle_reading(ctx),
+            Cmd::Graph(local) => {
+                self.graph_open = false;
+                self.toggle_graph(local);
+            }
             Cmd::Sidebar => self.s.show_sidebar = !self.s.show_sidebar,
             Cmd::Peek => self.s.show_peek = !self.s.show_peek,
             Cmd::Properties => self.s.show_properties = !self.s.show_properties,

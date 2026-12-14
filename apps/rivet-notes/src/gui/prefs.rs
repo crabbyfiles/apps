@@ -106,7 +106,7 @@ const KEYS: [(&str, &[(&str, &str)]); 4] = [
             ("Quick Actions: every command", "Shift+Ctrl+P"),
         ],
     ),
-    ("View", &[("Reading view (Esc closes it)", "Ctrl+Space"), ("Switch folders / tags", "Ctrl+T"), ("Show or hide the sidebar", "F9"), ("Show or hide Peek", "F11"), ("Show or hide the menu bar", "Ctrl+M"), ("Preferences", "Ctrl+,")]),
+    ("View", &[("Reading view (Esc closes it)", "Ctrl+Space"), ("Graph of the vault (Esc closes it)", "Ctrl+G"), ("Switch folders / tags", "Ctrl+T"), ("Show or hide the sidebar", "F9"), ("Show or hide Peek", "F11"), ("Show or hide the menu bar", "Ctrl+M"), ("Preferences", "Ctrl+,")]),
     (
         "Journal blocks",
         &[
