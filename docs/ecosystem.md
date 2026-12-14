@@ -365,7 +365,7 @@ The small controls in `rivet_look::widgets` replace each app's own copy:
 | Single instance | `rivet_xdg::instance::{claim, Inbox::serve}` | Mail, Calendar, Contacts, Edit, Terminal and Riveting; not Notes yet, and Recap keeps its own socket |
 | Notifications | `rivet_xdg::notify` (`notify`, `ask`, or `Note` for replacing and buttons) | Manager calls D-Bus itself |
 | Sizes and home paths | `rivet_xdg::text::{human_size, tidy_path, expand_home}` | Shared |
-| Burrow Bubble status | `burrow_bubble_client::ui::{sync_status, page}` | Every app that syncs |
+| Burrow Bubble status | `burrow_bubble_client::ui::{sync_status, page}` | Every app that syncs; Terminal shows only the page |
 | Words | the `rivet-copy` skill, checked by `rivet-dev check-app` | Checked for every app |
 
 When an app must use the plumbing:

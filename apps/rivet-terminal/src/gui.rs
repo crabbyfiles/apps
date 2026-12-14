@@ -268,8 +268,8 @@ pub struct TermApp {
     /// The Burrow Bubble page in Preferences, and settings sync (not in checks).
     pub(crate) cloud: burrow_bubble_client::ui::page::Page,
     pub(crate) sync: Option<burrow_bubble_client::settings::Syncer>,
-    /// Checks: the sync status BURROW_BUBBLE_STATUS names, for the toolbar's cloud icon.
-    sync_sample: Option<burrow_bubble_client::status::Status>,
+    /// Whether settings sync's last pass failed, so the note about it is said once.
+    sync_failing: bool,
 }
 
 impl TermApp {
@@ -310,7 +310,6 @@ impl TermApp {
             let ctx = cc.egui_ctx.clone();
             burrow_bubble_client::settings::Syncer::start(crate::settings::portable(), move || ctx.request_repaint())
         });
-        let sync_sample = screenshot.is_some().then(|| burrow_bubble_client::status::Status::sample("this app's settings")).flatten();
         let mut app = TermApp {
             s,
             look: LiveLook::new(),
@@ -340,7 +339,7 @@ impl TermApp {
             ctx: cc.egui_ctx.clone(),
             ended,
             ended_rx,
-            sync_sample,
+            sync_failing: false,
             cloud,
             sync,
         };
@@ -931,24 +930,9 @@ impl TermApp {
             if toolbar::icon_button(ui, Glyph::Add, "+", "New tab (Ctrl+Shift+T)", true, false, true, toolbar::SMALL_BUTTON).clicked() {
                 new = true;
             }
-            // On the right: settings sync, a new pane, and the layout.
+            // On the right: a new pane, and the layout.
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                if let Some(s) = self.sync_sample.clone().or_else(|| self.sync.as_ref().and_then(|s| s.status())) {
-                    match burrow_bubble_client::ui::sync_status::show(ui, &s) {
-                        Some(burrow_bubble_client::ui::sync_status::Pressed::SyncNow) => {
-                            if let Some(s) = &self.sync {
-                                s.kick();
-                            }
-                        }
-                        Some(burrow_bubble_client::ui::sync_status::Pressed::Preferences) => {
-                            self.w.prefs_open = true;
-                            self.w.prefs_page = prefs::Page::Cloud;
-                        }
-                        _ => {}
-                    }
-                    ui.add_space(4.0);
-                }
                 let layout = self.w.tabs.get(self.w.active).map(|t| t.layout).unwrap_or_default();
                 let tip = format!("Layout: {} (Ctrl+Shift+L for the next)", layout.name());
                 let resp = toolbar::icon_button(ui, layout.glyph(), "", &tip, true, false, true, toolbar::BUTTON);
@@ -1508,7 +1492,10 @@ impl TermApp {
             self.panes(ui);
         });
         // A short note (the layout changed, something went wrong).
-        self.w.note.toast(&ctx, &format!("rivet-term-note-{:?}", self.w.vp));
+        if self.w.note.toast(&ctx, &format!("rivet-term-note-{:?}", self.w.vp)).is_some_and(|l| l.fix == SYNC_FIX) {
+            self.w.prefs_open = true;
+            self.w.prefs_page = prefs::Page::Cloud;
+        }
         if let (Some(at), Some(shot)) = (self.find_at, &self.shot)
             && shot.frames() >= at
         {
@@ -1595,6 +1582,9 @@ impl Windows {
     }
 }
 
+/// The button on the note about a failed settings sync, which opens the Burrow Bubble page.
+const SYNC_FIX: &str = "Preferences…";
+
 /// Only eframe's thread draws, one window at a time, so the lock is never contended.
 fn lock(m: &Mutex<TermApp>) -> std::sync::MutexGuard<'_, TermApp> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -1631,6 +1621,16 @@ impl TermApp {
         // Settings changed on another computer: read them again.
         if self.sync.as_ref().is_some_and(|s| s.changed()) {
             self.s = Settings::load();
+        }
+        // Settings sync failed: a note says so once, and goes when a pass works again. A server
+        // out of reach is left to the Burrow Bubble page in Preferences.
+        let error = self.sync.as_ref().and_then(|s| s.status()).and_then(|s| s.error).filter(|e| !burrow_bubble_client::status::unreachable(e));
+        if error.is_some() != self.sync_failing {
+            self.sync_failing = error.is_some();
+            match error {
+                Some(e) => self.w.note.say(&ctx, status::Line::problem("Settings didn't sync.", e, SYNC_FIX).about("Burrow Bubble").slot("sync")),
+                None => self.w.note.clear("Burrow Bubble"),
+            }
         }
         let c = self.choice();
         // The terminal font is the monospace family; the interface follows the desktop.

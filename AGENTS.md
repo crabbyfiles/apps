@@ -105,7 +105,7 @@ No app depends on another app; they only depend on crates. Who uses what:
 | `rivet-computer-session` | no app: it's in the computer image, and `rivet-computer`'s computer-mcp runs it inside the computer |
 | `rivet-engine` | `rivet-team`, Burrow Bubble |
 | `rivet-integrations` | Riveting (its Integrations view and `riveting integration-mcp`), Burrow Bubble (`burrow-bubble integration-mcp`, with keys sealed on the server) |
-| `burrow-bubble-client` | Riveting, Calendar (through `rivet-cal`), Bookmarks, Notes, Edit and Terminal (settings sync); all of them show its sync status icon |
+| `burrow-bubble-client` | Riveting, Calendar (through `rivet-cal`), Bookmarks, Notes, Edit and Terminal (settings sync); all but Terminal show its sync status icon, and Terminal shows its status on its Preferences page |
 | `rivet-marks` | Bookmarks, Burrow Bubble |
 | `rivet-merge` | Notes, Burrow Bubble |
 | `rivet-menu` | Files, Edit, Notes, Terminal, FTP (their menus); Shell (shortcut text) |
