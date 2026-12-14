@@ -1,0 +1,2 @@
+- Zen mode (F12, or View → Zen Mode): only the note, full screen, its text in a centered column. The sidebar, Peek, the toolbar, the status bar, the breadcrumbs and the properties step aside, and everything else still works, Quick Open and Quick Actions included. F12 or Esc leaves it (Esc zooms out first), and so does the Leave Zen Mode button on the bar that comes down from the top edge.
+- Preferences → Editor → Zen mode can dim all but the paragraph you're writing. It's off until you turn it on.

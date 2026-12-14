@@ -31,6 +31,7 @@ A vault is any folder of `.md` files, so there's nothing to import and nothing l
 - **Folders and tags** in the sidebar, as tabs or stacked; drag notes between folders.
 - **Slash menu** (`/`) for headings, lists, todos, code and more; **drag lines** by their handle.
 - **Quick Open** (Ctrl+P) and **Quick Actions** (Shift+Ctrl+P).
+- **Zen mode** (F12): just the note, full screen, centered; the top edge brings back a bar to leave.
 - **Templates**: plain notes in a `Templates` folder. Make a note from one (Ctrl+Alt+N), drop
   one into the open note (Shift+Ctrl+I) or give daily notes one. They read Obsidian's
   `{{date}}`, `{{time}}` and `{{title}}`, plus any property (`docs/templates.md`).

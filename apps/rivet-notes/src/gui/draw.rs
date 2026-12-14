@@ -130,42 +130,59 @@ fn folder_menu(m: &mut rivet_menu::Menus, root: &Path, rel: &str, open: bool, pi
 impl NotesApp {
     pub(super) fn draw(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let v = ctx.global_style().visuals.clone();
+        // Zen mode: only the note (the bar at the top edge is drawn over it).
+        let zen = self.zen.is_some();
         // With the menus on the panel (Rivet Shell's app menu), the window leaves its bar out.
-        if self.appmenu.placement(self.s.show_menubar) == rivet_menu::Placement::Bar {
+        if !zen && self.appmenu.placement(self.s.show_menubar) == rivet_menu::Placement::Bar {
             let bar = egui::Frame::NONE.fill(v.panel_fill).inner_margin(egui::Margin::symmetric(6, 2));
             egui::Panel::top("menubar").show_separator_line(false).frame(bar).show(ui, |ui| {
                 egui::MenuBar::new().ui(ui, |ui| self.menus(&mut rivet_menu::Menus::draw(ui), ctx));
             });
         }
-        toolbar::panel("toolbar", v.panel_fill).show(ui, |ui| self.toolbar(ui));
+        if !zen {
+            toolbar::panel("toolbar", v.panel_fill).show(ui, |ui| self.toolbar(ui));
+        }
         let st = egui::Frame::new().fill(v.panel_fill).inner_margin(egui::Margin { left: 14, right: 14, top: 4, bottom: 6 });
-        if self.s.show_statusbar {
+        let statusbar = self.s.show_statusbar && !zen;
+        if statusbar {
             egui::Panel::bottom("status").show_separator_line(false).frame(st).show(ui, |ui| self.status_line(ui));
         }
-        if self.s.show_sidebar && self.vault.is_some() {
+        let sidebar = self.s.show_sidebar && self.vault.is_some() && !zen;
+        if sidebar {
             let side = egui::Frame::new().fill(v.panel_fill).inner_margin(egui::Margin { left: 10, right: 8, top: 0, bottom: 4 });
             egui::Panel::left("notes-side").show_separator_line(false).frame(side).resizable(true).default_size(sidebar::TREE_WIDTH).size_range(190.0..=460.0).show(ui, |ui| self.sidebar(ui));
         }
-        let peek = self.s.show_peek && self.vault.is_some();
+        let peek = self.s.show_peek && self.vault.is_some() && !zen;
         if peek {
             let side = egui::Frame::new().fill(v.panel_fill).inner_margin(egui::Margin { left: 2, right: 12, top: 0, bottom: 4 });
             egui::Panel::right("notes-peek").show_separator_line(false).frame(side).resizable(true).default_size(if std::env::var("RIVET_NOTES_PEEK").as_deref() == Ok("narrow") { 220.0 } else { sidebar::TREE_WIDTH }).size_range(220.0..=420.0).show(ui, |ui| self.peek(ui));
         }
-        let left = if self.s.show_sidebar && self.vault.is_some() { 0 } else { 12 };
-        let right = if peek { 6 } else { 12 };
-        let bottom = if self.s.show_statusbar { 0 } else { 12 };
-        let main = egui::Frame::new().fill(v.panel_fill).inner_margin(egui::Margin { left, right, top: 0, bottom });
+        let main = if zen {
+            egui::Frame::new().fill(v.extreme_bg_color)
+        } else {
+            let left = if sidebar { 0 } else { 12 };
+            let right = if peek { 6 } else { 12 };
+            let bottom = if statusbar { 0 } else { 12 };
+            egui::Frame::new().fill(v.panel_fill).inner_margin(egui::Margin { left, right, top: 0, bottom })
+        };
         egui::CentralPanel::default().frame(main).show(ui, |ui| {
             let r = ui.max_rect();
             ui.painter().rect_filled(r, r_lg(), v.extreme_bg_color);
             // The note's page; centered text keeps to a column in the middle of it.
             // The breadcrumbs sit near the page's top edge.
-            let top = if self.s.show_breadcrumbs && self.doc.is_some() { 10.0 } else { 18.0 };
+            // In Zen mode the text starts clear of the bar that comes down from the top edge.
+            let top = if zen {
+                super::zen::BAR_H + 14.0
+            } else if self.s.show_breadcrumbs && self.doc.is_some() {
+                10.0
+            } else {
+                18.0
+            };
             let page = Rect::from_min_max(r.min + Vec2::new(28.0, top), r.max - Vec2::new(28.0, 18.0));
             self.page_rect = page;
             // The Todos page has its own width; a note its own or the default.
             let todos_shown = self.todo_page && self.s.super_todos;
-            let centered = if todos_shown { self.s.todo_centered } else { self.comparing.is_none() && self.doc.as_ref().is_some_and(|d| self.s.centered_for(&d.path)) };
+            let centered = zen || if todos_shown { self.s.todo_centered } else { self.comparing.is_none() && self.doc.as_ref().is_some_and(|d| self.s.centered_for(&d.path)) };
             let col = if centered {
                 let w = page.width().min(super::peek::CENTERED_WIDTH * fonts::scale().max(1.0));
                 Rect::from_min_max(Pos2::new(page.center().x - w / 2.0, page.top()), Pos2::new(page.center().x + w / 2.0, page.bottom()))
@@ -190,9 +207,7 @@ impl NotesApp {
             }
         });
         // Without the status bar, a problem shows over the bottom of the window (click to hide).
-        if !self.s.show_statusbar
-            && let Some((m, true)) = self.note_msg.clone()
-        {
+        if !statusbar && let Some((m, true)) = self.note_msg.clone() {
             let r = egui::Area::new(egui::Id::unique("notes-problem")).order(egui::Order::Foreground).anchor(Align2::CENTER_BOTTOM, Vec2::new(0.0, -18.0)).show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).corner_radius(r_md()).inner_margin(egui::Margin::symmetric(14, 8)).show(ui, |ui| {
                     ui.label(egui::RichText::new(m).color(status(ctx).danger)).announce();
@@ -203,6 +218,7 @@ impl NotesApp {
             }
         }
         self.resolved_notice(ctx);
+        self.zen_bar(ctx);
         self.reading_view(ctx);
         self.quick_panel(ctx);
         self.prompts(ctx);
@@ -565,7 +581,15 @@ impl NotesApp {
             (a, builtin_icons::derive_secondary(a), builtin_icons::derive_tertiary(a))
         };
         let colors = highlight::colors(v.text_color(), v.extreme_bg_color, accent_p, accent_s, accent_t);
-        let show_props = self.s.show_properties;
+        // Zen mode hides the properties, unless one is being added, renamed or typed in.
+        let zen = self.zen.is_some();
+        if let (Some(z), Some(d)) = (self.zen.as_mut(), self.doc.as_ref()) {
+            let elsewhere = ctx.memory(|m| m.focused().is_some_and(|f| f != egui::Id::unique("note-body") && f != egui::Id::unique("note-title")));
+            z.props_kept = d.new_prop.is_some() || d.renaming.is_some() || (z.props_kept && elsewhere);
+        }
+        let show_props = self.s.show_properties && self.zen.as_ref().is_none_or(|z| z.props_kept);
+        // Zen mode can dim all but the paragraph being written.
+        let dim_from = if zen && self.s.zen_dim { self.doc.as_ref().and_then(|d| super::zen::caret_byte(&ctx, &d.body)) } else { None };
         let editor_size = self.s.editor_size;
         let line_spacing = self.s.line_spacing;
         let now = ctx.input(|i| i.time);
@@ -590,7 +614,7 @@ impl NotesApp {
         // A link picked from the list gave a block in another note an ID.
         let mut wrote_other = false;
         let daily_on = self.s.daily_notes;
-        let show_crumbs = self.s.show_breadcrumbs;
+        let show_crumbs = self.s.show_breadcrumbs && !zen;
         let memories = vault::is_rivet_memories(&vault);
         let vault_name = self.vault_name();
         let vault_icon = self.icon(&ctx, &["vault-symbolic", "folder-symbolic"], 13.0);
@@ -659,8 +683,12 @@ impl NotesApp {
                 }
             };
             let ups = crate::outline::ancestors(&all, z);
-            let font = fonts::ui_font(12.5);
+            // In Zen mode it's smaller and faint.
+            let font = fonts::ui_font(if zen { 11.5 } else { 12.5 });
             let row = ui.horizontal(|ui| {
+                if zen {
+                    ui.multiply_opacity(0.6);
+                }
                 ui.set_min_height(20.0);
                 ui.spacing_mut().item_spacing.x = 6.0;
                 let part = |ui: &mut egui::Ui, text: &str, strong: bool, tip: &str| {
@@ -724,10 +752,14 @@ impl NotesApp {
                 });
             });
             row.response.on_hover_text(d.path.display().to_string());
-            let y = ui.cursor().top() + 4.0;
-            let r = ui.max_rect();
-            ui.painter().line_segment([Pos2::new(r.left(), y), Pos2::new(r.right(), y)], Stroke::new(1.0, palette::mix(v.extreme_bg_color, v.text_color(), 0.08)));
-            ui.add_space(26.0);
+            if zen {
+                ui.add_space(18.0);
+            } else {
+                let y = ui.cursor().top() + 4.0;
+                let r = ui.max_rect();
+                ui.painter().line_segment([Pos2::new(r.left(), y), Pos2::new(r.right(), y)], Stroke::new(1.0, palette::mix(v.extreme_bg_color, v.text_color(), 0.08)));
+                ui.add_space(26.0);
+            }
         } else if show_crumbs {
             let rel = d.path.strip_prefix(&vault).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
             let parts: Vec<&str> = rel.split('/').filter(|p| !p.is_empty()).collect();
@@ -952,6 +984,9 @@ impl NotesApp {
                 let raw = super::live_edit::shift_raw(&live_before, buf.as_str(), live_raw);
                 return ui.fonts_mut(|f| {
                     let mut job = super::live_edit::job(f, buf.as_str(), raw, live_held, &live_look, &colors);
+                    if let Some(at) = dim_from {
+                        super::zen::dim(&mut job, super::zen::paragraph(buf.as_str(), at));
+                    }
                     job.wrap.max_width = wrap;
                     f.layout_job(job)
                 });
@@ -962,6 +997,9 @@ impl NotesApp {
             // Roomier lines than the interface's (Preferences → Editor → Line spacing).
             for sec in &mut job.sections {
                 sec.format.line_height = Some(sec.format.font_id.size * line_spacing);
+            }
+            if let Some(at) = dim_from {
+                super::zen::dim(&mut job, super::zen::paragraph(buf.as_str(), at));
             }
             job.wrap.max_width = wrap;
             ui.fonts_mut(|f| f.layout_job(job))
@@ -2591,6 +2629,8 @@ mod tests {
         screen: egui::Vec2,
         /// The keys held down (Ctrl for a Ctrl+click).
         mods: egui::Modifiers,
+        /// The last full screen the window asked the compositor for.
+        fullscreen: Option<bool>,
         /// The pointer's shape after the last pass.
         cursor: egui::CursorIcon,
     }
@@ -2604,7 +2644,7 @@ mod tests {
             let cc = eframe::CreationContext::_new_kittest(ctx.clone());
             let mut app = crate::gui::NotesApp::new(&cc, Some(dir.clone()), Some(dir.join("shot.png")));
             app.open_note(&dir.join("note.md"));
-            let mut e = Editor { app, ctx, frame: eframe::Frame::_new_kittest(), time: 0.0, copied: Vec::new(), paste_asked: false, screen: egui::vec2(1100.0, 700.0), mods: egui::Modifiers::NONE, cursor: egui::CursorIcon::Default };
+            let mut e = Editor { app, ctx, frame: eframe::Frame::_new_kittest(), time: 0.0, copied: Vec::new(), paste_asked: false, screen: egui::vec2(1100.0, 700.0), mods: egui::Modifiers::NONE, fullscreen: None, cursor: egui::CursorIcon::Default };
             e.settle();
             e
         }
@@ -2630,6 +2670,11 @@ mod tests {
             }
             let asked = out.viewport_output.values().flat_map(|v| &v.commands).any(|c| matches!(c, egui::ViewportCommand::RequestPaste));
             self.paste_asked |= asked;
+            for c in out.viewport_output.values().flat_map(|v| &v.commands) {
+                if let egui::ViewportCommand::Fullscreen(f) = c {
+                    self.fullscreen = Some(*f);
+                }
+            }
         }
 
         fn settle(&mut self) {
@@ -3669,5 +3714,112 @@ mod tests {
             e.settle();
         }
         assert_eq!(e.text(), "Plans\n");
+    }
+
+    fn drawn(e: &Editor, id: &str) -> bool {
+        e.ctx.read_response(egui::Id::unique(id)).is_some()
+    }
+
+    #[test]
+    fn zen_mode_hides_the_chrome_and_keeps_editing() {
+        let mut e = Editor::new("zen-chrome", "---\ntags: [plan]\n---\nFirst paragraph.\n\nSecond one.\n");
+        e.app.s.show_peek = true;
+        e.app.s.show_properties = true;
+        e.settle();
+        assert!(drawn(&e, "notes-search"), "the toolbar's search shows outside Zen mode");
+        let before = e.body();
+        key(&mut e, egui::Key::F12, egui::Modifiers::NONE);
+        assert!(e.app.zen.is_some());
+        assert_eq!(e.fullscreen, Some(true), "Zen mode asks for full screen");
+        assert!(!drawn(&e, "notes-search"), "the toolbar is gone");
+        let body = e.body();
+        // Centered at a reading width, with the sidebar and Peek gone.
+        assert!((body.center().x - e.screen.x / 2.0).abs() < 4.0, "{body:?}");
+        assert!(body.width() <= super::super::peek::CENTERED_WIDTH * rivet_look::fonts::scale().max(1.0) + 1.0 && body.width() > before.width(), "{body:?} {before:?}");
+        // The properties are hidden: hiding them by hand moves nothing.
+        let top = body.top();
+        e.app.s.show_properties = false;
+        e.settle();
+        assert_eq!(e.body().top(), top, "the properties still show in Zen mode");
+        // …until one is being added.
+        e.app.s.show_properties = true;
+        e.app.doc.as_mut().unwrap().new_prop = Some(String::new());
+        e.settle();
+        assert!(e.body().top() > top + 20.0, "a property being added stays in sight");
+        e.app.doc.as_mut().unwrap().new_prop = None;
+        e.ctx.memory_mut(|m| m.surrender_focus(m.focused().unwrap_or(egui::Id::NULL)));
+        e.settle();
+        // Typing works.
+        let at = e.text().find("First paragraph.").unwrap() + "First paragraph.".len();
+        let c = e.text()[..at].chars().count();
+        e.select(c, c);
+        type_text(&mut e, " More.");
+        assert!(e.text().starts_with("First paragraph. More."), "{}", e.text());
+        // Ctrl+F looks through Quick Open, with no search field to go to.
+        key(&mut e, egui::Key::F, egui::Modifiers::COMMAND);
+        assert!(e.app.quick.is_some());
+        // F12 again leaves, giving the window back as it was.
+        key(&mut e, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(e.app.quick.is_none() && e.app.zen.is_some(), "Esc closes Quick Open first");
+        key(&mut e, egui::Key::F12, egui::Modifiers::NONE);
+        assert!(e.app.zen.is_none());
+        assert_eq!(e.fullscreen, Some(false));
+        assert!(drawn(&e, "notes-search"));
+    }
+
+    #[test]
+    fn esc_zooms_out_first_then_leaves_zen_mode() {
+        let mut e = Editor::new("zen-esc", DAY);
+        e.app.s.live_mode = true;
+        e.settle();
+        key(&mut e, egui::Key::F12, egui::Modifiers::NONE);
+        let dot = bullet_dot(&e, 3);
+        e.ctrl_click(dot.center());
+        assert_eq!(zoomed(&e), Some(3));
+        key(&mut e, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!(zoomed(&e), Some(2));
+        key(&mut e, egui::Key::Escape, egui::Modifiers::NONE);
+        assert_eq!(zoomed(&e), None);
+        assert!(e.app.zen.is_some(), "zooming out took those");
+        // Quick Actions and Preferences have Esc while they're up.
+        key(&mut e, egui::Key::P, egui::Modifiers { shift: true, ..egui::Modifiers::COMMAND });
+        assert!(e.app.quick.is_some());
+        key(&mut e, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(e.app.quick.is_none() && e.app.zen.is_some());
+        key(&mut e, egui::Key::Escape, egui::Modifiers::NONE);
+        assert!(e.app.zen.is_none(), "nothing else wanted Esc");
+        assert_eq!(e.text(), DAY);
+    }
+
+    #[test]
+    fn the_top_edge_brings_down_a_bar_that_leaves_zen_mode() {
+        let mut e = Editor::new("zen-bar", "Words.\n");
+        key(&mut e, egui::Key::F12, egui::Modifiers::NONE);
+        assert!(e.app.zen_bar_rect().is_some(), "the bar shows on the way in");
+        let mid = Pos2::new(550.0, 400.0);
+        e.pass(vec![egui::Event::PointerMoved(mid)]);
+        e.time += 2.0;
+        e.settle();
+        assert!(e.app.zen_bar_rect().is_none(), "nothing shows at rest");
+        e.pass(vec![egui::Event::PointerMoved(Pos2::new(550.0, 2.0))]);
+        e.settle();
+        let bar = e.app.zen_bar_rect().expect("the top edge brings the bar down");
+        assert!(bar.top() >= -0.5 && bar.height() < 50.0, "{bar:?}");
+        // Off the bar, it goes again.
+        e.pass(vec![egui::Event::PointerMoved(mid)]);
+        e.settle();
+        e.settle();
+        assert!(e.app.zen_bar_rect().is_none());
+        // Its button leaves Zen mode.
+        e.pass(vec![egui::Event::PointerMoved(Pos2::new(550.0, 2.0))]);
+        e.settle();
+        let bar = e.app.zen_bar_rect().unwrap();
+        let button = e
+            .ctx
+            .viewport(|v| v.prev_pass.widgets.layers().filter(|(l, _)| l.order == egui::Order::Foreground).flat_map(|(_, w)| w.iter().filter(|w| w.sense.senses_click() && w.rect.width() < 300.0 && bar.contains(w.rect.center())).map(|w| w.rect).collect::<Vec<_>>()).next())
+            .expect("Leave Zen Mode");
+        e.click(button.center(), egui::PointerButton::Primary);
+        assert!(e.app.zen.is_none(), "{bar:?} {button:?} {:?}", e.app.zen_bar_rect());
+        assert_eq!(e.fullscreen, Some(false));
     }
 }
