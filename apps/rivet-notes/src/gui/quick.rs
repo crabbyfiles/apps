@@ -4,7 +4,7 @@
 //! Template (Shift+Ctrl+I) list the vault's templates in it.
 
 use eframe::egui;
-use rivet_look::quick::{QuickEvent, QuickPanel, QuickRow, QuickText, fuzzy_score};
+use rivet_look::quick::{QuickEvent, QuickPanel, QuickRow, QuickText, fuzzy_score, legend};
 use rivet_look::theme::Mode;
 
 use super::*;
@@ -142,7 +142,7 @@ impl NotesApp {
                         QuickRow::Item { icon: icon.clone(), name: n.title.clone(), sub: if tags.is_empty() { folder } else { format!("{folder}   ·   {tags}") } }
                     })
                     .collect();
-                let text = QuickText { hint: "Go to a note…", empty: "No matching notes", legend: "Up/Down choose   ·   Enter open   ·   Esc close", none: "" };
+                let text = QuickText { hint: "Go to a note…", empty: "No matching notes", legend: &legend(&[("Up/Down", "choose"), ("Enter", "open"), ("Esc", "close")]), none: "" };
                 match panel.show(ctx, "notes-quick-open", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => {
                         if let Some(p) = paths.get(i) {
@@ -166,8 +166,8 @@ impl NotesApp {
                 let rows: Vec<QuickRow> = ranked.iter().map(|(_, (name, _))| QuickRow::Item { icon: icon.clone(), name: name.clone(), sub: folder.clone() }).collect();
                 let none = if self.template_list().is_empty() { format!("No templates yet. Notes in the {} folder are templates.", self.s.templates_folder.trim_matches('/')) } else { String::new() };
                 let text = match using {
-                    super::templates::Use::New => QuickText { hint: "New note from a template…", empty: "No matching templates", legend: "Up/Down choose   ·   Enter create   ·   Esc close", none: &none },
-                    super::templates::Use::Insert => QuickText { hint: "Insert a template…", empty: "No matching templates", legend: "Up/Down choose   ·   Enter insert   ·   Esc close", none: &none },
+                    super::templates::Use::New => QuickText { hint: "New note from a template…", empty: "No matching templates", legend: &legend(&[("Up/Down", "choose"), ("Enter", "create"), ("Esc", "close")]), none: &none },
+                    super::templates::Use::Insert => QuickText { hint: "Insert a template…", empty: "No matching templates", legend: &legend(&[("Up/Down", "choose"), ("Enter", "insert"), ("Esc", "close")]), none: &none },
                 };
                 match panel.show(ctx, "notes-quick-templates", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => {
@@ -197,7 +197,7 @@ impl NotesApp {
                     ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
                 }
                 let rows: Vec<QuickRow> = ranked.iter().map(|(_, a)| QuickRow::Command { group: a.group.to_string(), label: a.label.clone(), keys: a.keys.to_string(), state: a.state }).collect();
-                let text = QuickText { hint: "Type a command or option…", empty: "No matching commands", legend: "Up/Down choose   ·   Enter run   ·   Esc close", none: "" };
+                let text = QuickText { hint: "Type a command or option…", empty: "No matching commands", legend: &legend(&[("Up/Down", "choose"), ("Enter", "run"), ("Esc", "close")]), none: "" };
                 match panel.show(ctx, "notes-quick-actions", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => match ranked.get(i) {
                         // On / off options keep the list open, to flip several in a row.
