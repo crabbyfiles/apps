@@ -202,10 +202,17 @@ impl NotesApp {
                 self.conflict_banner(&mut child);
                 self.editor(&mut child);
             } else {
-                let c = r.center();
-                let weak = v.weak_text_color();
-                child.painter().text(c - Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, "Pick a note on the left", fonts::ui_font(15.0), v.text_color());
-                child.painter().text(c + Vec2::new(0.0, 14.0), Align2::CENTER_CENTER, "or make a new one with Ctrl+N", fonts::ui_font(12.5), weak);
+                if self.notes.iter().all(|n| self.is_template(n)) {
+                    if rivet_look::empty::page(&mut child, None, "No notes yet", "Make one, or add Markdown files to this folder.", "New Note") {
+                        self.prompt = Some(Prompt::NewNote { folder: self.current_folder.clone(), title: String::new() });
+                    }
+                } else {
+                    let c = r.center();
+                    let weak = v.weak_text_color();
+                    let pick = if sidebar { "Pick a note on the left" } else { "Pick a note with Ctrl+P" };
+                    child.painter().text(c - Vec2::new(0.0, 10.0), Align2::CENTER_CENTER, pick, fonts::ui_font(15.0), v.text_color());
+                    child.painter().text(c + Vec2::new(0.0, 14.0), Align2::CENTER_CENTER, "or make a new one with Ctrl+N", fonts::ui_font(12.5), weak);
+                }
             }
         });
         // Without the status bar, a problem shows over the bottom of the window (click to hide).
@@ -304,7 +311,7 @@ impl NotesApp {
                         (&["rivet-source-symbolic", "text-x-script-symbolic", "code-context-symbolic"], "</>", "Source mode: Markdown as written. Click for live mode")
                     };
                     let mode_icon = self.icon(&ctx, names, 16.0);
-                    if toolbar::icon_button(ui, mode_icon.as_ref(), fallback, tip, true, false, true, toolbar::BUTTON).clicked() {
+                    if toolbar::icon_button(ui, mode_icon.as_ref(), fallback, tip, has_vault, false, true, toolbar::BUTTON).clicked() {
                         self.s.live_mode = !self.s.live_mode;
                         self.s.save();
                     }
@@ -1904,10 +1911,10 @@ impl NotesApp {
 
     fn prompts(&mut self, ctx: &egui::Context) {
         let Some(prompt) = self.prompt.take() else { return };
-        let place = |f: &str| if f.is_empty() { "the top of the vault".to_string() } else { format!("\"{f}\"") };
+        let place = |f: &str| if f.is_empty() { "At the top of the vault".to_string() } else { format!("In \"{f}\"") };
         match prompt {
             Prompt::NewNote { folder, mut title } => {
-                let line = format!("In {}", place(&folder));
+                let line = place(&folder);
                 match dialog::ask(ctx, "notes-new-note", &Question::new("New Note", "Create").line(&line), &mut title, "Title") {
                     Some(Answer::Yes) if !title.trim().is_empty() => self.new_note(&folder, &title),
                     Some(_) => {}
@@ -1915,7 +1922,7 @@ impl NotesApp {
                 }
             }
             Prompt::NewFolder { parent, mut name } => {
-                let line = format!("In {}", place(&parent));
+                let line = place(&parent);
                 match dialog::ask(ctx, "notes-new-folder", &Question::new("New Folder", "Create").line(&line), &mut name, "Folder name") {
                     Some(Answer::Yes) if !name.trim().is_empty() && !name.contains('/') => {
                         if let Some(vlt) = &self.vault {
@@ -2554,7 +2561,10 @@ fn folder_tree(
         let x = rect.left() + 6.0 + depth as f32 * list::INDENT;
         let c = Pos2::new(x + 4.0, rect.center().y);
         let col = ink.text;
-        list::paint_disclosure(ui.painter(), c, open_f, ink.weak);
+        // An empty folder has nothing to fold, so no triangle.
+        if count > 0 || folders.iter().any(|f| parent_of(f) == **sub) {
+            list::paint_disclosure(ui.painter(), c, open_f, ink.weak);
+        }
         if let Some(t) = if sub == icons.1 { icons.2 } else { icons.0 } {
             paint_tex(ui.painter(), t, Rect::from_center_size(Pos2::new(x + 20.0, rect.center().y), Vec2::splat(16.0)), Color32::WHITE);
         }

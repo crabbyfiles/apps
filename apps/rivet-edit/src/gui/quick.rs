@@ -373,7 +373,7 @@ impl EditApp {
                 } else {
                     "No matching files"
                 };
-                let text = QuickText { hint: "Go to a file…", empty, legend: "Up/Down choose   ·   Enter open   ·   Esc close" };
+                let text = QuickText { hint: "Go to a file…", empty, legend: "Up/Down choose   ·   Enter open   ·   Esc close", none: "" };
                 let picked = match panel.show(ctx, "edit-quick-files", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => {
                         keep = false;
@@ -404,7 +404,7 @@ impl EditApp {
                     ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
                 }
                 let rows: Vec<QuickRow> = ranked.iter().map(|(_, a)| QuickRow::Command { group: a.group.to_string(), label: a.label.clone(), keys: a.keys.to_string(), state: a.state }).collect();
-                let text = QuickText { hint: "Type a command or option…", empty: "No matching commands", legend: "Up/Down choose   ·   Enter run   ·   Esc close" };
+                let text = QuickText { hint: "Type a command or option…", empty: "No matching commands", legend: "Up/Down choose   ·   Enter run   ·   Esc close", none: "" };
                 match panel.show(ctx, "edit-quick-commands", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => {
                         if let Some((_, a)) = ranked.into_iter().nth(i) {
@@ -436,7 +436,7 @@ impl EditApp {
                 }
                 let current = self.s.code_scheme.clone();
                 let rows: Vec<QuickRow> = ranked.iter().map(|(_, i)| QuickRow::Command { group: names[*i].1.to_string(), label: shown_name(&names[*i].0), keys: String::new(), state: Some(names[*i].0 == current) }).collect();
-                let text = QuickText { hint: "Choose an editor color theme…", empty: "No matching themes", legend: "Up/Down preview   ·   Enter choose   ·   Esc keep the current one" };
+                let text = QuickText { hint: "Choose an editor color theme…", empty: "No matching themes", legend: "Up/Down preview   ·   Enter choose   ·   Esc keep the current one", none: "" };
                 let ev = panel.show(ctx, "edit-quick-themes", &rows, &text, search.as_ref());
                 // Preview the highlighted one.
                 let hi = ranked.get(panel.sel).map(|(_, i)| names[*i].0.clone());
@@ -463,7 +463,7 @@ impl EditApp {
             QuickKind::Actions => {
                 let ranked: Vec<usize> = (0..self.actions.len()).filter(|i| fuzzy_score(&self.actions[*i].title, &q).is_some()).collect();
                 let rows: Vec<QuickRow> = ranked.iter().map(|i| QuickRow::Item { icon: None, name: self.actions[*i].title.clone(), sub: action_kind(&self.actions[*i].kind).into() }).collect();
-                let text = QuickText { hint: "Quick fixes and refactorings", empty: "Nothing matches", legend: "Up/Down choose   ·   Enter apply   ·   Esc close" };
+                let text = QuickText { hint: "Quick fixes and refactorings", empty: "Nothing matches", legend: "Up/Down choose   ·   Enter apply   ·   Esc close", none: "" };
                 match panel.show(ctx, "edit-quick-actions", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => {
                         if let Some(a) = ranked.get(i).and_then(|k| self.actions.get(*k)).cloned() {
@@ -487,7 +487,7 @@ impl EditApp {
                     .collect();
                 let rows: Vec<QuickRow> = self.spot_rows(ctx, &ranked);
                 let title = self.nav.list_title.clone();
-                let text = QuickText { hint: &title, empty: "Nothing matches", legend: "Up/Down choose   ·   Enter go there   ·   Esc close" };
+                let text = QuickText { hint: &title, empty: "Nothing matches", legend: "Up/Down choose   ·   Enter go there   ·   Esc close", none: "" };
                 match panel.show(ctx, "edit-quick-places", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => {
                         if let Some(s) = ranked.get(i).and_then(|k| self.nav.list.get(*k)).cloned() {
@@ -511,7 +511,7 @@ impl EditApp {
                     ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
                 }
                 let rows: Vec<QuickRow> = ranked.iter().map(|(_, i)| QuickRow::Command { group: picks[*i].2.to_string(), label: picks[*i].1.clone(), keys: String::new(), state: Some(picks[*i].0 == now) }).collect();
-                let text = QuickText { hint: "Show this file as…", empty: "No matching languages", legend: "Enter choose   ·   Esc close" };
+                let text = QuickText { hint: "Show this file as…", empty: "No matching languages", legend: "Enter choose   ·   Esc close", none: "" };
                 match panel.show(ctx, "edit-quick-lang", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => {
                         if let (Some((_, k)), Some(t)) = (ranked.get(i), self.tabs.get_mut(self.active)) {
@@ -551,7 +551,7 @@ impl EditApp {
                     ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
                 }
                 let rows: Vec<QuickRow> = ranked.iter().map(|(_, i)| QuickRow::Command { group: opts[*i].2.to_string(), label: opts[*i].1.clone(), keys: String::new(), state: opts[*i].3 }).collect();
-                let text = QuickText { hint: "Indentation for this file…", empty: "Nothing matches", legend: "Enter choose   ·   Esc close" };
+                let text = QuickText { hint: "Indentation for this file…", empty: "Nothing matches", legend: "Enter choose   ·   Esc close", none: "" };
                 match panel.show(ctx, "edit-quick-indent", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => {
                         if let Some((_, k)) = ranked.get(i) {
@@ -603,7 +603,7 @@ impl EditApp {
                     rows.push(QuickRow::Command { group: "New".into(), label: format!("Create Branch “{typed}” Here"), keys: String::new(), state: None });
                 }
                 let empty = if list.is_none() { "Reading the branches…" } else { "No matching branches. Type a name to create one." };
-                let text = QuickText { hint: "Switch to a branch, or type a new one's name…", empty, legend: "Enter switch   ·   Esc close" };
+                let text = QuickText { hint: "Switch to a branch, or type a new one's name…", empty, legend: "Enter switch   ·   Esc close", none: "" };
                 match panel.show(ctx, "edit-quick-branches", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => {
                         if create && i == ranked.len() {
@@ -632,7 +632,7 @@ impl EditApp {
                     None => Vec::new(),
                 };
                 let hint = format!("A line number, 1 to {lines}…");
-                let text = QuickText { hint: &hint, empty: "Type a number", legend: "Enter go   ·   Esc close" };
+                let text = QuickText { hint: &hint, empty: "Type a number", legend: "Enter go   ·   Esc close", none: "" };
                 match panel.show(ctx, "edit-quick-line", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(_)) => {
                         if let Some(n) = n {
@@ -697,7 +697,7 @@ impl EditApp {
                 } else {
                     "A folder to open… (type a path)"
                 };
-                let text = QuickText { hint, empty: "Nothing here matches", legend: "Up/Down choose   ·   Tab fill in   ·   Enter open or go in   ·   Esc close" };
+                let text = QuickText { hint, empty: "Nothing here matches", legend: "Up/Down choose   ·   Tab fill in   ·   Enter open or go in   ·   Esc close", none: "" };
                 match panel.show(ctx, "edit-quick-browse", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => {
                         if open_here && i == 0 {

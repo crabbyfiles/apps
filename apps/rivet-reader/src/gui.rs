@@ -1731,7 +1731,7 @@ impl DocsApp {
             QuickRow::Command { group, label, keys, state } => QuickRow::Command { group: group.clone(), label: label.clone(), keys: keys.clone(), state: *state },
             QuickRow::Item { name, sub, .. } => QuickRow::Item { icon: None, name: name.clone(), sub: sub.clone() },
         }).collect();
-        let text = QuickText { hint: "Type a command, a section or a page number…", empty: "Nothing matches", legend: "Up/Down choose   ·   Enter run   ·   Esc close" };
+        let text = QuickText { hint: "Type a command, a section or a page number…", empty: "Nothing matches", legend: "Up/Down choose   ·   Enter run   ·   Esc close", none: "" };
         match panel.show(ctx, "docs-quick", &rows, &text, None) {
             Some(QuickEvent::Pick(i)) => {
                 if let Some((_, _, c)) = ranked.get(i) {

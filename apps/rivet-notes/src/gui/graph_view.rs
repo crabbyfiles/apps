@@ -470,7 +470,7 @@ impl NotesApp {
             });
             let w = (ui.available_width() - 8.0).clamp(0.0, 260.0);
             if w >= 120.0 {
-                SearchBox::new(&mut self.graph.search, "notes-graph-search", "Find a note in the graph").width(w).icon(find_icon.as_ref()).show(ui);
+                SearchBox::new(&mut self.graph.search, "notes-graph-search", "Find a note").width(w).icon(find_icon.as_ref()).show(ui);
             }
         });
         if changed {

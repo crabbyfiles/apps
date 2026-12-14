@@ -169,7 +169,7 @@ impl TermApp {
                     ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
                 }
                 let rows: Vec<QuickRow> = ranked.iter().map(|(_, a)| QuickRow::Command { group: a.group.to_string(), label: a.label.clone(), keys: a.keys.to_string(), state: a.state }).collect();
-                let text = QuickText { hint: "Run a command…", empty: "No matching commands", legend: "Up/Down choose   ·   Enter run   ·   Esc close" };
+                let text = QuickText { hint: "Run a command…", empty: "No matching commands", legend: "Up/Down choose   ·   Enter run   ·   Esc close", none: "" };
                 match panel.show(ctx, "term-quick-commands", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => {
                         if let Some((_, a)) = ranked.into_iter().nth(i) {
@@ -192,7 +192,7 @@ impl TermApp {
                 }
                 let current = self.s.scheme.clone();
                 let rows: Vec<QuickRow> = ranked.iter().map(|(_, i)| QuickRow::Command { group: names[*i].1.to_string(), label: shown(&names[*i].0), keys: String::new(), state: Some(names[*i].0 == current) }).collect();
-                let text = QuickText { hint: "Choose a color theme for the terminal…", empty: "No matching themes", legend: "Up/Down preview   ·   Enter choose   ·   Esc keep the current one" };
+                let text = QuickText { hint: "Choose a color theme for the terminal…", empty: "No matching themes", legend: "Up/Down preview   ·   Enter choose   ·   Esc keep the current one", none: "" };
                 let ev = panel.show(ctx, "term-quick-themes", &rows, &text, search.as_ref());
                 let hi = ranked.get(panel.sel).map(|(_, i)| names[*i].0.clone());
                 if self.scheme_preview != hi {
