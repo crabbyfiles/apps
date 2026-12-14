@@ -293,6 +293,7 @@ mod tests {
 
     #[test]
     fn lists_a_folder() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (ctx, home) = scratch("list");
         let r = call_ok(&ctx, "list", json!({}));
         let names: Vec<&str> = r["structuredContent"]["entries"].as_array().unwrap().iter().map(|e| e["name"].as_str().unwrap()).collect();
