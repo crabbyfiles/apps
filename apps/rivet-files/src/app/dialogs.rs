@@ -1332,6 +1332,7 @@ impl RivetApp {
                             ui.horizontal(|ui| {
                                 ui.set_min_height(58.0);
                                 ui.vertical(|ui| {
+                                    ui.set_max_width((ui.available_width() - 64.0).max(160.0));
                                     ui.add_space(10.0);
                                     ui.spacing_mut().item_spacing.y = 3.0;
                                     ui.label(egui::RichText::new(title).strong().size(14.0));

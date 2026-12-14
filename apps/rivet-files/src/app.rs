@@ -757,6 +757,15 @@ impl RivetApp {
                 app.pending.push(Action::BulkRename(sel));
             }
             Ok("emptytrash") => app.dialog = Dialog::ConfirmEmptyTrash,
+            Ok("progress") | Ok("close") => {
+                let op = fsops::Progress::blank(OpKind::Copy, 7, 0);
+                op.done_items.store(3, Ordering::Relaxed);
+                *op.current.lock().unwrap_or_else(|e| e.into_inner()) = "holiday.mp4".into();
+                app.ops.push(Arc::new(op));
+                if std::env::var("RIVET_DIALOG").as_deref() == Ok("close") {
+                    app.dialog = Dialog::ConfirmClose;
+                }
+            }
             Ok("newfolder") => app.pending.push(Action::NewFolder),
             Ok("newfile") => app.pending.push(Action::NewFile(None)),
             Ok("rename") => {
@@ -853,7 +862,8 @@ impl RivetApp {
             self.mono_loaded = Some(got);
             self.applied_font = None;
         }
-        let key = format!("{}|{}|{}", self.s.ui_font, self.s.mono_font, self.s.terminal);
+        let retro = rivet_look::style::retro(ctx);
+        let key = format!("{}|{}|{}|{retro}", self.s.ui_font, self.s.mono_font, self.s.terminal);
         if self.applied_font.as_deref() == Some(key.as_str()) {
             return;
         }
@@ -899,7 +909,8 @@ impl RivetApp {
         if self.s.terminal && self.nerd_font.as_ref().is_none_or(|f| mono_path.as_ref().is_some_and(|(_, p)| *p != f.path)) {
             self.nerd_font = crate::nerd::find(mono_path.as_ref().map(|(_, p)| p.as_path())).map(Arc::new);
         }
-        crate::fonts::set_loaded(ctx, ui_face, mono_face, self.s.terminal);
+        let bold = if retro && !self.s.terminal { crate::fonts::weight_face(ui_face.is_some().then_some(self.font_name.as_str()), ui_face.as_deref(), crate::fonts::Weight::Bold) } else { None };
+        crate::fonts::set_loaded(ctx, ui_face, mono_face, bold, self.s.terminal);
     }
 
     /// The theme's three colors: primary (accent), secondary and tertiary.

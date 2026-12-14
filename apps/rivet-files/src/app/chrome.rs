@@ -980,7 +980,9 @@ impl RivetApp {
                             if let Some(op) = self.ops.first().cloned() {
                                 let done = op.done_items.load(Ordering::Relaxed) as f32;
                                 ui.add(egui::ProgressBar::new(done / op.total_items as f32).desired_width(120.0).desired_height(10.0));
-                                ui.label(format!("{} “{}”…", op.kind.verb(), op.current.lock().unwrap_or_else(|e| e.into_inner())));
+                                let at = (op.done_items.load(Ordering::Relaxed) as usize + 1).min(op.total_items);
+                                let count = if op.total_items > 1 { format!(" ({at} of {})", op.total_items) } else { String::new() };
+                                ui.label(format!("{} “{}”…{count}", op.kind.verb(), op.current.lock().unwrap_or_else(|e| e.into_inner())));
                                 if ui.small_button("Cancel").clicked() {
                                     op.cancel.store(true, Ordering::Relaxed);
                                 }
@@ -1109,7 +1111,8 @@ impl RivetApp {
             parts.push(format!("{folders} folder{} selected", if folders == 1 { "" } else { "s" }));
         }
         if !files.is_empty() {
-            parts.push(format!("{} other item{} selected ({})", files.len(), if files.len() == 1 { "" } else { "s" }, fsops::human_size(bytes)));
+            let other = if folders > 0 { "other " } else { "" };
+            parts.push(format!("{} {other}item{} selected ({})", files.len(), if files.len() == 1 { "" } else { "s" }, fsops::human_size(bytes)));
         }
         parts.join(", ")
     }

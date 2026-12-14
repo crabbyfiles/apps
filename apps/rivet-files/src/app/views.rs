@@ -149,9 +149,7 @@ impl RivetApp {
             return cols;
         }
         if let Some(err) = self.tab().error.clone() {
-            ui.centered_and_justified(|ui| {
-                ui.label(egui::RichText::new(err).size(15.0).color(ui.visuals().weak_text_color()));
-            });
+            rivet_look::empty::page(ui, None, "Can't open this folder", &err, "");
             return cols;
         }
         // Column view draws its own empty folder (the parents' columns still show).
@@ -696,10 +694,10 @@ impl RivetApp {
             self.pending.push(Action::Compress(sel.clone()));
         }
         ui.separator();
-        if ui.button("Cut").clicked() {
+        if ui.add(egui::Button::new("Cut").shortcut_text("Ctrl+X")).clicked() {
             self.pending.push(Action::Cut);
         }
-        if ui.button("Copy").clicked() {
+        if ui.add(egui::Button::new("Copy").shortcut_text("Ctrl+C")).clicked() {
             self.pending.push(Action::Copy);
         }
         // Split view: straight to the folder in the other pane.
@@ -724,10 +722,10 @@ impl RivetApp {
         if sel.len() > 1 && self.s.bulk_rename && ui.add(egui::Button::new("Bulk Rename…").shortcut_text("F2")).clicked() {
             self.pending.push(Action::BulkRename(sel.clone()));
         }
-        if ui.button("Move to Trash").clicked() {
+        if ui.add(egui::Button::new("Move to Trash").shortcut_text("Delete")).clicked() {
             self.pending.push(Action::Trash);
         }
-        if ui.button("Delete Permanently").clicked() {
+        if ui.add(egui::Button::new("Delete Permanently").shortcut_text("Shift+Delete")).clicked() {
             self.pending.push(Action::Delete);
         }
         if e.is_dir {
@@ -817,7 +815,7 @@ impl RivetApp {
             return;
         }
         let Some(dir) = self.current_dir() else { return };
-        if ui.button("Create New Folder").clicked() {
+        if ui.add(egui::Button::new("Create New Folder").shortcut_text("Ctrl+N")).clicked() {
             self.pending.push(Action::NewFolder);
         }
         ui.menu_button("Create New Document", |ui| {
@@ -845,10 +843,10 @@ impl RivetApp {
             self.pending.push(Action::Terminal(dir.clone()));
         }
         ui.separator();
-        if ui.add_enabled(self.clipboard.is_some() || crate::wlclip::others_have_files(), egui::Button::new("Paste")).clicked() {
+        if ui.add_enabled(self.clipboard.is_some() || crate::wlclip::others_have_files(), egui::Button::new("Paste").shortcut_text("Ctrl+V")).clicked() {
             self.pending.push(Action::Paste(None));
         }
-        if ui.button("Select All").clicked() {
+        if ui.add(egui::Button::new("Select All").shortcut_text("Ctrl+A")).clicked() {
             self.pending.push(Action::SelectAll);
         }
         ui.separator();

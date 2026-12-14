@@ -58,7 +58,6 @@ impl RivetApp {
         let changes = plan.iter().filter(|p| p.changes()).count();
         let problems = plan.iter().filter(|p| p.problem.is_some()).count();
         let danger = super::status(ctx).danger;
-        let success = super::status(ctx).success;
         let mut ok = false;
         let mut cancel = false;
 
@@ -101,7 +100,8 @@ impl RivetApp {
             let focus = std::mem::take(&mut st.focus);
             ui.horizontal_top(|ui| {
             // ---- the methods, as a list like the Preferences pages
-            let list_w = 196.0;
+            let longest = Mode::ALL.iter().map(|m| ui.painter().layout_no_wrap(m.label().to_string(), crate::fonts::ui_font(13.0), v.text_color()).size().x).fold(0.0, f32::max);
+            let list_w = (longest + 36.0 + 26.0).max(196.0);
             egui::Frame::NONE.fill(card).corner_radius(r_md()).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
                 ui.set_width(list_w - 12.0);
                 ui.vertical(|ui| {
@@ -287,8 +287,7 @@ impl RivetApp {
                     ui.spacing_mut().item_spacing.x = 8.0;
                     ui.spacing_mut().button_padding = Vec2::new(14.0, 5.0);
                     let can = changes > 0 && problems == 0;
-                    let btn = egui::Button::new(egui::RichText::new("Rename").color(if can { rivet_look::theme::on(success) } else { weak })).fill(if can { success } else { v.widgets.inactive.weak_bg_fill });
-                    if ui.add_enabled(can, btn).clicked() {
+                    if ui.add_enabled_ui(can, |ui| rivet_look::widgets::primary_button(ui, "Rename")).inner.clicked() {
                         ok = true;
                     }
                     if ui.button("Cancel").clicked() {
