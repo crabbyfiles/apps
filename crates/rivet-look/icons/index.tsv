@@ -291,6 +291,7 @@ editing-view	notes	Editing View
 live-mode	notes	Live Preview		fine
 outline	notes	Outline
 backlinks	notes	Backlinks
+graph	notes	Graph	s:graph	fine
 terminal-new	terminal	New Terminal		fine
 ssh	terminal	Remote Shell		fine
 split-horizontal	terminal	Split Down

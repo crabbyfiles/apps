@@ -283,6 +283,12 @@ impl NotesApp {
                         self.s.show_peek = !self.s.show_peek;
                         self.s.save();
                     }
+                    // The vault's graph, beside Peek.
+                    let graph_icon = self.icon(&ctx, &["rivet-graph-symbolic", "network-workgroup-symbolic"], 16.0);
+                    let graph: toolbar::Icon = graph_icon.as_ref().into();
+                    if toolbar::icon_button(ui, graph, "Graph", "Graph (Ctrl+G)", has_vault, false, true, toolbar::BUTTON).clicked() {
+                        self.toggle_graph(false);
+                    }
                     // The Todos page (with super todos on).
                     if self.s.super_todos {
                         let todo_icon = self.icon(&ctx, &["checkbox-checked-symbolic", "object-select-symbolic", "emblem-ok-symbolic"], 16.0);
