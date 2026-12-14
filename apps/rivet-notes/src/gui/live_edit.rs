@@ -25,6 +25,18 @@ pub(super) enum Hit {
     Node(usize),
 }
 
+/// Whether a point is on the note itself, rather than on an in-app window, menu or popover
+/// drawn over it (the line handle beside the note counts as the note).
+pub(super) fn on_note(ctx: &egui::Context, layer: egui::LayerId, p: Pos2) -> bool {
+    ctx.layer_id_at(p).is_none_or(|l| l == layer || l.id == egui::Id::unique("line-grip"))
+}
+
+/// The pointer, when it's on the note: nothing the note draws reacts to a pointer that's on a
+/// window over it.
+pub(super) fn pointer_on_note(ui: &egui::Ui) -> Option<Pos2> {
+    ui.ctx().pointer_hover_pos().filter(|p| on_note(ui.ctx(), ui.layer_id(), *p))
+}
+
 /// The colors and sizes live mode draws with.
 pub(super) struct LiveLook {
     pub size: f32,
@@ -200,7 +212,7 @@ pub(super) fn code_panels(ui: &egui::Ui, text: &str, out: &egui::text_edit::Text
         return hits;
     }
     let at = |b: usize| out.galley.pos_from_cursor(CCursor::new(text[..b].chars().count())).translate(out.galley_pos.to_vec2());
-    let pointer = ui.ctx().pointer_hover_pos();
+    let pointer = pointer_on_note(ui);
     let p = ui.painter().clone();
     for b in &l.blocks {
         let last = text[b.whole.clone()].trim_end_matches(['\n', '\r']).len();
@@ -544,7 +556,7 @@ pub(super) fn decorate(ui: &egui::Ui, text: &str, raw: Option<(usize, usize)>, h
     let l = look.analyze(text, raw, held);
     let p = ui.painter().with_clip_rect(ui.clip_rect());
     let at = |c: usize| out.galley.pos_from_cursor(CCursor::new(c)).translate(out.galley_pos.to_vec2());
-    let pointer = ui.ctx().pointer_hover_pos();
+    let pointer = pointer_on_note(ui);
     let mut boxes = Vec::new();
     let mut glows: Vec<egui::Shape> = Vec::new();
     let mut nodes = Nodes::default();
