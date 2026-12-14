@@ -565,6 +565,7 @@ impl NotesApp {
             (a, builtin_icons::derive_secondary(a), builtin_icons::derive_tertiary(a))
         };
         let colors = highlight::colors(v.text_color(), v.extreme_bg_color, accent_p, accent_s, accent_t);
+        let headings = self.heading_colors(&v);
         let show_props = self.s.show_properties;
         let editor_size = self.s.editor_size;
         let line_spacing = self.s.line_spacing;
@@ -943,6 +944,7 @@ impl NotesApp {
             cards,
             active: d.node,
             branch,
+            headings,
         };
         let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
             if live_on {

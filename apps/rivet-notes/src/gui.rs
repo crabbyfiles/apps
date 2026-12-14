@@ -3,6 +3,7 @@
 //! apps' shared look: theme and desktop colors, icons, fonts, in-app windows.
 
 mod draw;
+mod headings;
 mod journal;
 
 pub(crate) use journal::parse_target;
@@ -300,6 +301,10 @@ impl NotesApp {
         if std::env::var_os("RIVET_NOTES_PEEK").is_some() {
             s.show_peek = true;
         }
+        // Test hook: RIVET_NOTES_HEADINGS colors the headings.
+        if std::env::var_os("RIVET_NOTES_HEADINGS").is_some() {
+            s.colored_headings = true;
+        }
         match std::env::var("RIVET_NOTES_WIDTH").as_deref() {
             Ok("centered") => s.centered = true,
             Ok("full") => s.centered = false,
@@ -551,6 +556,19 @@ impl NotesApp {
 
     fn choice(&self) -> Choice {
         self.s.look.choice()
+    }
+
+    /// Colored headings, H1 to H6, when they're on: from the palette the window follows and its
+    /// accent, readable on the note's page.
+    fn heading_colors(&self, v: &egui::Visuals) -> Option<[egui::Color32; 6]> {
+        if !self.s.colored_headings {
+            return None;
+        }
+        let c = self.choice();
+        let accent = self.look.accent(&c);
+        // Readable on the note's page and on the reading view's window. The palette's other colors go with its own accent only (not with one chosen in Notes).
+        let pal = rivet_look::palette::shown(self.look.palette(), c.follow_desktop_colors).filter(|p| p.accent == Some(accent));
+        Some(headings::colors(pal, accent, v.strong_text_color(), &[v.extreme_bg_color, v.panel_fill, rivet_look::windows::surface(v)]))
     }
 
     fn icon(&mut self, ctx: &egui::Context, names: &[&str], px: f32) -> Option<egui::TextureHandle> {
