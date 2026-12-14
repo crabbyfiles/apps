@@ -199,7 +199,7 @@ impl QuickPanel {
                     }
                 });
             });
-            if rows.is_empty() && !self.query.trim().is_empty() {
+            if rows.is_empty() {
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     ui.add_space(10.0);
