@@ -397,8 +397,10 @@ pub fn install_fallback(ctx: &eframe::egui::Context) {
 
 /// Set an app's fonts from faces it has already loaded (one loaded on a worker, so the window
 /// opens without waiting): `ui` first for the interface (None: the usual), `mono` first for
-/// monospace, and with `mono_everywhere` (a terminal look) first for the interface too.
-pub fn set_loaded(ctx: &eframe::egui::Context, ui: Option<Arc<eframe::egui::FontData>>, mono: Option<Arc<eframe::egui::FontData>>, mono_everywhere: bool) {
+/// monospace, and with `mono_everywhere` (a terminal look) first for the interface too. The
+/// editor's families draw in the interface's font, its bold one in `bold` when given, so
+/// headings drawn with `ink::heavy` have their letters.
+pub fn set_loaded(ctx: &eframe::egui::Context, ui: Option<Arc<eframe::egui::FontData>>, mono: Option<Arc<eframe::egui::FontData>>, bold: Option<Arc<eframe::egui::FontData>>, mono_everywhere: bool) {
     use eframe::egui::{FontDefinitions, FontFamily};
     let mut defs = FontDefinitions::default();
     if let Some(data) = ui {
@@ -412,6 +414,14 @@ pub fn set_loaded(ctx: &eframe::egui::Context, ui: Option<Arc<eframe::egui::Font
             defs.families.entry(FontFamily::Proportional).or_default().insert(0, "mono-font".into());
         }
     }
+    let ui_list = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
+    let mut bold_list = ui_list.clone();
+    if let Some(data) = bold.filter(|_| !mono_everywhere) {
+        defs.font_data.insert("editor-bold".into(), data);
+        bold_list.insert(0, "editor-bold".into());
+    }
+    defs.families.insert(crate::live::editor_family(), ui_list);
+    defs.families.insert(crate::live::editor_bold_family(), bold_list);
     ctx.set_fonts(defs);
 }
 
