@@ -17,12 +17,6 @@ A vault is any folder of `.md` files, so there's nothing to import and nothing l
 
 ## Features
 
-- **Journal blocks (alpha module): long form and short form in one note.** Most editors make you pick a page
-  or an outliner. Here a note can be a paragraph, a few bullets, back to prose, then another
-  block. Bullets fold, move and indent with the outliner's keys, carry bullet-journal
-  signifiers (`- [>]` migrated, `- [o]` event…) and take a link of their own
-  (`[[Note#^id]]`), all in plain Markdown that Obsidian and GitHub read as a list. Folds stay
-  out of the file. Off by default; turn it on in Preferences → Modules.
 - **Live mode**: write Markdown, see it rendered on every line but the one you're on. Or
   **Source** mode for the Markdown as written, colored. Ctrl+Space shows the whole note rendered.
 - **Properties** from the frontmatter, typed (text, number, checkbox, date, list, tags, link).
@@ -42,6 +36,12 @@ A vault is any folder of `.md` files, so there's nothing to import and nothing l
 - **Rivet memories**: where Riveting is on the computer, Notes asks once whether to add its
   memory folder as a vault (or add it on the Vaults page of Preferences). Each Rivet's and each
   room's memory is a note, and a Rivet reads what you change on its next turn.
+- **Journal blocks (alpha module): long form and short form in one note.** Most editors make you pick a page
+  or an outliner. Here a note can be a paragraph, a few bullets, back to prose, then another
+  block. Bullets fold, move and indent with the outliner's keys, carry bullet-journal
+  signifiers (`- [>]` migrated, `- [o]` event…) and take a link of their own
+  (`[[Note#^id]]`), all in plain Markdown that Obsidian and GitHub read as a list. Folds stay
+  out of the file. Off by default; turn it on in Preferences → Modules.
 - Follows your desktop's colors, fonts and icon theme; light or dark.
 
 <table>
