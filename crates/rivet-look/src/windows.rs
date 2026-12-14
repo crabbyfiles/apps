@@ -193,20 +193,8 @@ fn draw<R>(ctx: &egui::Context, st: &mut WinState, chrome: &Chrome, area: Rect, 
                 }
             }
             let tip = match kind {
-                0 => {
-                    if shaded {
-                        "Unroll"
-                    } else {
-                        "Roll up"
-                    }
-                }
-                1 => {
-                    if maximized {
-                        "Restore"
-                    } else {
-                        "Maximize"
-                    }
-                }
+                0 => if shaded { "Unroll" } else { "Roll up" },
+                1 => if maximized { "Restore" } else { "Maximize" },
                 _ => "Close",
             };
             if resp.role(Role::Button, tip).on_hover_text(tip).clicked() {
@@ -225,7 +213,10 @@ fn draw<R>(ctx: &egui::Context, st: &mut WinState, chrome: &Chrome, area: Rect, 
         }
         // ---- content
         let margin = if chrome.flush { egui::Margin::ZERO } else { egui::Margin { left: 16, right: 16, top: 2, bottom: 16 } };
-        let inner = egui::Frame::NONE.inner_margin(margin).show(ui, |ui| add(ui)).inner;
+        let inner = egui::Frame::NONE
+            .inner_margin(margin)
+            .show(ui, |ui| add(ui))
+            .inner;
         Some(inner)
     });
 
