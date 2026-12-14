@@ -493,11 +493,12 @@ impl NotesApp {
         let folds = self.folds.of(&path);
         let all = crate::outline::bullets(&d.body);
         let keys = crate::outline::keys(&d.body, &all);
-        let hidden = crate::outline::hidden_lines(&all, &keys, &|k, c| super::journal::fold_of(&folds, k, c));
+        let journal = self.s.journal_blocks;
+        let hidden = crate::outline::hidden_lines(&all, &keys, &|k, c| journal && super::journal::fold_of(&folds, k, c));
         let lines: Vec<&str> = d.body.split('\n').collect();
         let mut folded: HashMap<String, usize> = HashMap::new();
         for (b, k) in all.iter().zip(&keys) {
-            if b.children && !hidden.get(b.line).copied().unwrap_or(false) && super::journal::fold_of(&folds, k, b.collapsed) {
+            if journal && b.children && !hidden.get(b.line).copied().unwrap_or(false) && super::journal::fold_of(&folds, k, b.collapsed) {
                 // As the reading view has its words: without a heading's or quote's mark.
                 let w = crate::outline::words(lines[b.line], b);
                 let w = w.strip_prefix("> ").unwrap_or(if crate::live::heading_level(w) > 0 { w.trim_start_matches('#').trim() } else { w });

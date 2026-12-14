@@ -98,6 +98,11 @@ steps (`cargo test -p rivet-notes graph` prints the timings).
 
 ## Journal blocks
 
+An alpha module, off by default: turn it on in Preferences → Modules. With it off, the same
+lists are plain Markdown lists (Enter, Tab and Shift+Tab still work), with no folding, moving,
+selecting or zooming, and a link to a bullet scrolls to it instead of zooming in. The file is the
+same either way.
+
 Most editors make you pick: long-form pages, or an outliner where everything is a bullet. Notes
 lets one note be both. A journal block is a nested Markdown list sitting between paragraphs and
 headings, so a day can open with a paragraph, log the morning as bullets, go back to prose for
@@ -268,7 +273,8 @@ problem (in red); View → Status Bar hides it.
 
 ## Modules
 
-Optional features, turned on in Preferences → Modules.
+Optional features, turned on in Preferences → Modules: super todos, daily notes, and
+[journal blocks](#journal-blocks) (alpha).
 
 - **Daily notes**: a note for each day, named by its date (`2026-11-16.md`) in a folder you
   pick (Daily by default; it's made when first needed). Ctrl+D, File → Daily Note, or

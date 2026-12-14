@@ -45,7 +45,7 @@ impl Page {
             Page::Editor => "Live or source editing, fonts and attachments",
             Page::Sidebar => "How folders and tags share the sidebar",
             Page::Vaults => "Your vaults, and vaults shared with you",
-            Page::Modules => "Super todos, daily notes and templates",
+            Page::Modules => "Super todos, journal blocks, daily notes and templates",
             Page::Cloud => "Your Burrow, and what syncs with it",
             Page::Tools => "What AI assistants can use, and when they ask",
             Page::Keyboard => "Keys and what they do",
@@ -104,9 +104,23 @@ const KEYS: [(&str, &[(&str, &str)]); 4] = [
             ("Search", "Ctrl+F"),
             ("Quick Open: go to a note", "Ctrl+P"),
             ("Quick Actions: every command", "Shift+Ctrl+P"),
+            ("Back / forward through notes", "Ctrl+[ / Ctrl+]"),
+            ("Copy a link to the block at the caret", "Shift+Ctrl+L"),
         ],
     ),
-    ("View", &[("Reading view (Esc closes it)", "Ctrl+Space"), ("Graph of the vault (Esc closes it)", "Ctrl+G"), ("Switch folders / tags", "Ctrl+T"), ("Show or hide the sidebar", "F9"), ("Show or hide Peek", "F11"), ("Zen mode: only the note (Esc leaves it)", "F12"), ("Show or hide the menu bar", "Ctrl+M"), ("Preferences", "Ctrl+,")]),
+    (
+        "View",
+        &[
+            ("Reading view (Esc closes it)", "Ctrl+Space"),
+            ("Graph of the vault (Esc closes it)", "Ctrl+G"),
+            ("Switch folders / tags", "Ctrl+T"),
+            ("Show or hide the sidebar", "F9"),
+            ("Show or hide Peek", "F11"),
+            ("Zen mode: only the note (Esc leaves it)", "F12"),
+            ("Show or hide the menu bar", "Ctrl+M"),
+            ("Preferences", "Ctrl+,"),
+        ],
+    ),
     (
         "Journal blocks",
         &[
@@ -122,8 +136,6 @@ const KEYS: [(&str, &[(&str, &str)]); 4] = [
             ("Zoom into / out of a bullet", "Alt+Right / Left"),
             ("Zoom out one level", "Esc"),
             ("Zoom all the way out", "Ctrl+Esc (or Shift+Esc)"),
-            ("Back / forward through notes and zooms", "Ctrl+[ / Ctrl+]"),
-            ("Copy a link to the block at the caret", "Shift+Ctrl+L"),
         ],
     ),
     ("Formatting", &[]),
@@ -317,6 +329,14 @@ impl NotesApp {
                                 ui.end_row();
                             });
                         });
+                    });
+                    section(ui, "Journal blocks", &mut |ui| {
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut self.s.journal_blocks, egui::RichText::new("Journal blocks").strong());
+                            rivet_look::widgets::tag(ui, "Alpha", ui.visuals().selection.bg_fill);
+                        });
+                        ui.add_space(2.0);
+                        hint(ui, "Bullets you can fold, move, select and zoom into. Your lists stay plain Markdown either way.");
                     });
                     section(ui, "Daily notes", &mut |ui| {
                         ui.checkbox(&mut self.s.daily_notes, egui::RichText::new("Daily notes").strong());
@@ -541,6 +561,10 @@ impl NotesApp {
                             if group == "Formatting" {
                                 ui.add_space(8.0);
                                 hint(ui, "They work on the selection, or the word under the cursor.");
+                            }
+                            if group == "Journal blocks" && !self.s.journal_blocks {
+                                ui.add_space(8.0);
+                                hint(ui, "These need the Journal blocks module, in Modules.");
                             }
                         });
                     }

@@ -59,8 +59,9 @@ impl super::NotesApp {
     }
 
     /// Zoom into the bullet on `line`, or all the way out with None. The caret goes to the
-    /// end of the bullet's words.
+    /// end of the bullet's words. Without the Journal blocks module there's no zooming in.
     pub(super) fn zoom_to(&mut self, ctx: &egui::Context, line: Option<usize>) {
+        let line = line.filter(|_| self.s.journal_blocks);
         let before = self.place();
         let Some(d) = self.doc.as_mut() else { return };
         let key = line.and_then(|l| key_at(&d.body, l));
@@ -101,10 +102,11 @@ impl super::NotesApp {
         }
     }
 
-    /// Show the heading or bullet a link named. A bullet in live mode is zoomed into, unless
-    /// `whole` asks for the whole note scrolled to it; anything else is scrolled to and lit up.
+    /// Show the heading or bullet a link named. A bullet in live mode is zoomed into (with the
+    /// Journal blocks module on), unless `whole` asks for the whole note scrolled to it;
+    /// anything else is scrolled to and lit up.
     pub(super) fn show_section(&mut self, section: &str, whole: bool) {
-        let live = self.s.live_mode;
+        let live = self.s.live_mode && self.s.journal_blocks;
         if let Some(d) = self.doc.as_mut()
             && !whole
             && live

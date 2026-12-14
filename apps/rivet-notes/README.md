@@ -17,12 +17,12 @@ A vault is any folder of `.md` files, so there's nothing to import and nothing l
 
 ## Features
 
-- **Journal blocks: long form and short form in one note.** Most editors make you pick a page
+- **Journal blocks (alpha module): long form and short form in one note.** Most editors make you pick a page
   or an outliner. Here a note can be a paragraph, a few bullets, back to prose, then another
   block. Bullets fold, move and indent with the outliner's keys, carry bullet-journal
   signifiers (`- [>]` migrated, `- [o]` event…) and take a link of their own
   (`[[Note#^id]]`), all in plain Markdown that Obsidian and GitHub read as a list. Folds stay
-  out of the file.
+  out of the file. Off by default; turn it on in Preferences → Modules.
 - **Live mode**: write Markdown, see it rendered on every line but the one you're on. Or
   **Source** mode for the Markdown as written, colored. Ctrl+Space shows the whole note rendered.
 - **Properties** from the frontmatter, typed (text, number, checkbox, date, list, tags, link).
@@ -36,8 +36,9 @@ A vault is any folder of `.md` files, so there's nothing to import and nothing l
   one into the open note (Shift+Ctrl+I) or give daily notes one. They read Obsidian's
   `{{date}}`, `{{time}}` and `{{title}}`, plus any property (`docs/templates.md`).
 - **Pictures and attachments**: drop files on a note; pictures show in place.
-- **Modules**: **Daily notes** (Ctrl+D) and **Super todos**: todos with a due date, priority
-  and progress, rolled up on a Todos page as a list or a board.
+- **Modules**: **Daily notes** (Ctrl+D), **Super todos**: todos with a due date, priority
+  and progress, rolled up on a Todos page as a list or a board, and **Journal blocks** (alpha,
+  off by default).
 - **Rivet memories**: where Riveting is on the computer, Notes asks once whether to add its
   memory folder as a vault (or add it on the Vaults page of Preferences). Each Rivet's and each
   room's memory is a note, and a Rivet reads what you change on its next turn.

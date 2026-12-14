@@ -1,0 +1,1 @@
+- Journal blocks are an alpha module, off by default; turn them on in Preferences → Modules.

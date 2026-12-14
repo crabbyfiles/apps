@@ -1461,9 +1461,11 @@ impl NotesApp {
                 self.pending_fmt = Some(*f);
             }
         }
-        m.separator();
-        if m.item("Journal Block", "Shift+Ctrl+J", on) {
-            self.journal_pending = true;
+        if self.s.journal_blocks {
+            m.separator();
+            if m.item("Journal Block", "Shift+Ctrl+J", on) {
+                self.journal_pending = true;
+            }
         }
     }
 
