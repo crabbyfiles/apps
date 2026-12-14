@@ -304,17 +304,6 @@ impl NotesApp {
                             self.todo_page = !self.todo_page;
                         }
                     }
-                    // The editing mode, beside it: a bolt in live mode, brackets in source mode.
-                    let (names, fallback, tip): (&[&str], &str, &str) = if self.s.live_mode {
-                        (&["rivet-live-symbolic", "weather-storm-symbolic"], "Live", "Live mode: rendered except the line you're on. Click for source mode")
-                    } else {
-                        (&["rivet-source-symbolic", "text-x-script-symbolic", "code-context-symbolic"], "</>", "Source mode: Markdown as written. Click for live mode")
-                    };
-                    let mode_icon = self.icon(&ctx, names, 16.0);
-                    if toolbar::icon_button(ui, mode_icon.as_ref(), fallback, tip, has_vault, false, true, toolbar::BUTTON).clicked() {
-                        self.s.live_mode = !self.s.live_mode;
-                        self.s.save();
-                    }
                     right_start = ui.min_rect().left();
                 });
             })
@@ -640,8 +629,26 @@ impl NotesApp {
         let close_icon = self.icon(&ctx, &["window-close-symbolic"], 12.0);
         let read_icon = self.icon(&ctx, &["view-reveal-symbolic", "document-open-symbolic", "x-office-document-symbolic"], 14.0);
         let mut read_now = false;
+        // The editing mode, for every note: a bolt in live mode, brackets in source mode.
+        let (mode_names, mode_fallback, mode_tip): (&[&str], &str, &str) = if self.s.live_mode {
+            (&["rivet-live-symbolic", "weather-storm-symbolic"], "Live", "Live mode: rendered except the line you're on. Click for source mode")
+        } else {
+            (&["rivet-source-symbolic", "text-x-script-symbolic", "code-context-symbolic"], "</>", "Source mode: Markdown as written. Click for live mode")
+        };
+        let mode_icon = self.icon(&ctx, mode_names, 14.0);
+        let mut mode_now = false;
         // Reading view, at the right end of the note's header (not in Zen mode).
-        let read_button = |ui: &mut egui::Ui| toolbar::icon_button(ui, read_icon.as_ref(), "Read", "Reading view (Ctrl+Space)", true, false, true, Vec2::splat(22.0)).clicked();
+        // With the editing mode's button left of it: (mode clicked, reading view clicked).
+        let header_buttons = |ui: &mut egui::Ui| {
+            let size = Vec2::new(44.0 + 4.0, 22.0);
+            ui.allocate_ui_with_layout(size, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let mode = toolbar::icon_button(ui, mode_icon.as_ref(), mode_fallback, mode_tip, true, false, true, Vec2::splat(22.0)).clicked();
+                let read = toolbar::icon_button(ui, read_icon.as_ref(), "Read", "Reading view (Ctrl+Space)", true, false, true, Vec2::splat(22.0)).clicked();
+                (mode, read)
+            })
+            .inner
+        };
         let mut zoom_act: Option<ZoomAct> = None;
         let Some(d) = self.doc.as_mut() else { return };
         // ---- zoomed into a bullet: where it is, or out of it when it's gone
@@ -768,8 +775,10 @@ impl NotesApp {
                     if ui.add(b.frame_when_inactive(false).min_size(Vec2::splat(20.0)).corner_radius(r_sm())).role(Role::Button, "Zoom Out").on_hover_text("Zoom out (Esc)").clicked() {
                         zoom_act = Some(ZoomAct::Out);
                     }
-                    if !zen && read_button(ui) {
-                        read_now = true;
+                    if !zen {
+                        let (m, r) = header_buttons(ui);
+                        mode_now |= m;
+                        read_now |= r;
                     }
                 });
             });
@@ -799,9 +808,9 @@ impl NotesApp {
                     ui.label(egui::RichText::new(*p).font(font.clone()).color(col));
                 }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if read_button(ui) {
-                        read_now = true;
-                    }
+                    let (m, r) = header_buttons(ui);
+                    mode_now |= m;
+                    read_now |= r;
                 });
             });
             row.response.on_hover_text(d.path.display().to_string());
@@ -818,11 +827,11 @@ impl NotesApp {
         let title_id = egui::Id::unique("note-title");
         if zoom.is_none() {
             let mut buf = d.title_buf.clone().unwrap_or_else(|| title.clone());
-            // With no breadcrumbs, Reading view's button sits at the title's right end.
+            // With no breadcrumbs, the mode and Reading view buttons sit at the title's right end.
             let beside = !show_crumbs && !zen;
             let tr = ui
                 .horizontal(|ui| {
-                    let w = ui.available_width() - if beside { 22.0 + ui.spacing().item_spacing.x } else { 0.0 };
+                    let w = ui.available_width() - if beside { 48.0 + ui.spacing().item_spacing.x } else { 0.0 };
                     let tr = ui.add(
                         egui::TextEdit::singleline(&mut buf)
                             .id(title_id)
@@ -833,8 +842,10 @@ impl NotesApp {
                             .hint_text("Untitled")
                             .desired_width(w),
                     );
-                    if beside && read_button(ui) {
-                        read_now = true;
+                    if beside {
+                        let (m, r) = header_buttons(ui);
+                        mode_now |= m;
+                        read_now |= r;
                     }
                     tr
                 })
@@ -1787,6 +1798,10 @@ impl NotesApp {
         }
         if read_now {
             self.toggle_reading(&ctx);
+        }
+        if mode_now {
+            self.s.live_mode = !self.s.live_mode;
+            self.s.save();
         }
         match zoom_act {
             Some(ZoomAct::To(line)) => self.zoom_to(&ctx, line),
@@ -2997,6 +3012,41 @@ mod tests {
     /// The line of the bullet the open note is zoomed into.
     fn zoomed(e: &Editor) -> Option<usize> {
         e.app.zoom_line()
+    }
+
+    /// The note header's small buttons, left to right.
+    fn header_buttons(e: &Editor) -> Vec<Rect> {
+        let top = e.body().top();
+        let mut r: Vec<Rect> = e.ctx.viewport(|v| v.prev_pass.widgets.layers().flat_map(|(_, w)| w.iter().map(|w| w.rect).collect::<Vec<_>>()).collect());
+        r.retain(|w| (w.width() - 22.0).abs() < 0.5 && w.height() < 26.0 && w.top() > 70.0 && w.bottom() < top);
+        r.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        r.dedup_by(|a, b| a == b);
+        r
+    }
+
+    #[test]
+    fn the_editing_mode_sits_beside_the_reading_view_in_the_note_header() {
+        let mut e = Editor::new("mode-header", "Some words.\n");
+        e.app.s.live_mode = true;
+        e.settle();
+        for crumbs in [true, false] {
+            e.app.s.show_breadcrumbs = crumbs;
+            e.settle();
+            let b = header_buttons(&e);
+            assert_eq!(b.len(), 2, "breadcrumbs {crumbs}: {b:?}");
+            assert!(b[0].right() <= b[1].left() && (b[0].center().y - b[1].center().y).abs() < 1.0);
+            // The left one switches every note between live and source; the right one reads.
+            e.click(b[0].center(), egui::PointerButton::Primary);
+            e.settle();
+            assert!(!e.app.s.live_mode && e.app.reading.is_none());
+            e.click(header_buttons(&e)[0].center(), egui::PointerButton::Primary);
+            e.settle();
+            assert!(e.app.s.live_mode);
+        }
+        // Nothing of it is left in the toolbar.
+        let bar: Vec<Rect> = e.ctx.viewport(|v| v.prev_pass.widgets.layers().flat_map(|(_, w)| w.iter().map(|w| w.rect).collect::<Vec<_>>()).collect());
+        let right = bar.iter().filter(|w| w.bottom() < 70.0 && w.left() > e.screen.x - 200.0 && w.width() < 40.0 && w.width() > 20.0).count();
+        assert_eq!(right, 2, "the toolbar's right end should hold Graph and Peek only");
     }
 
     #[test]
