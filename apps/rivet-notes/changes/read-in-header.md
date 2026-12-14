@@ -1,0 +1,1 @@
+- The reading view's button moved from the window's toolbar to the right end of the note's breadcrumb line (or beside the title when breadcrumbs are off), so it sits with the note it shows.

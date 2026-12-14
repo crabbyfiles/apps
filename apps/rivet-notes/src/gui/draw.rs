@@ -297,12 +297,6 @@ impl NotesApp {
                             self.todo_page = !self.todo_page;
                         }
                     }
-                    // The rendered page.
-                    let read_icon = self.icon(&ctx, &["view-reveal-symbolic", "document-open-symbolic", "x-office-document-symbolic"], 16.0);
-                    let read: toolbar::Icon = read_icon.as_ref().into();
-                    if toolbar::icon_button(ui, read, "Read", "Reading view (Ctrl+Space)", self.doc.is_some(), false, true, toolbar::BUTTON).clicked() {
-                        self.toggle_reading(&ctx);
-                    }
                     // The editing mode, beside it: a bolt in live mode, brackets in source mode.
                     let (names, fallback, tip): (&[&str], &str, &str) = if self.s.live_mode {
                         (&["rivet-live-symbolic", "weather-storm-symbolic"], "Live", "Live mode: rendered except the line you're on. Click for source mode")
@@ -636,6 +630,10 @@ impl NotesApp {
         let cards = if live_on { self.link_cards() } else { Default::default() };
         let journal_key = std::mem::take(&mut self.journal_pending);
         let close_icon = self.icon(&ctx, &["window-close-symbolic"], 12.0);
+        let read_icon = self.icon(&ctx, &["view-reveal-symbolic", "document-open-symbolic", "x-office-document-symbolic"], 14.0);
+        let mut read_now = false;
+        // Reading view, at the right end of the note's header (not in Zen mode).
+        let read_button = |ui: &mut egui::Ui| toolbar::icon_button(ui, read_icon.as_ref(), "Read", "Reading view (Ctrl+Space)", true, false, true, Vec2::splat(22.0)).clicked();
         let mut zoom_act: Option<ZoomAct> = None;
         let Some(d) = self.doc.as_mut() else { return };
         // ---- zoomed into a bullet: where it is, or out of it when it's gone
@@ -758,6 +756,9 @@ impl NotesApp {
                     if ui.add(b.frame_when_inactive(false).min_size(Vec2::splat(20.0)).corner_radius(r_sm())).role(Role::Button, "Zoom Out").on_hover_text("Zoom out (Esc)").clicked() {
                         zoom_act = Some(ZoomAct::Out);
                     }
+                    if !zen && read_button(ui) {
+                        read_now = true;
+                    }
                 });
             });
             row.response.on_hover_text(d.path.display().to_string());
@@ -785,6 +786,11 @@ impl NotesApp {
                     let col = if k + 1 == parts.len() { v.text_color() } else { weak };
                     ui.label(egui::RichText::new(*p).font(font.clone()).color(col));
                 }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if read_button(ui) {
+                        read_now = true;
+                    }
+                });
             });
             row.response.on_hover_text(d.path.display().to_string());
             // A hairline under the bar sets it apart from the note.
@@ -800,16 +806,27 @@ impl NotesApp {
         let title_id = egui::Id::unique("note-title");
         if zoom.is_none() {
             let mut buf = d.title_buf.clone().unwrap_or_else(|| title.clone());
-            let tr = ui.add(
-                egui::TextEdit::singleline(&mut buf)
-                    .id(title_id)
-                    .frame(egui::Frame::NONE)
-                    .margin(egui::Margin::ZERO)
-                    .font(egui::FontId::new(25.0 * fonts::scale(), rivet_look::live::editor_bold_family())) // check-app: allow (the note font the person picked; ui_font is the interface font)
-                    .text_color(v.strong_text_color())
-                    .hint_text("Untitled")
-                    .desired_width(f32::INFINITY),
-            );
+            // With no breadcrumbs, Reading view's button sits at the title's right end.
+            let beside = !show_crumbs && !zen;
+            let tr = ui
+                .horizontal(|ui| {
+                    let w = ui.available_width() - if beside { 22.0 + ui.spacing().item_spacing.x } else { 0.0 };
+                    let tr = ui.add(
+                        egui::TextEdit::singleline(&mut buf)
+                            .id(title_id)
+                            .frame(egui::Frame::NONE)
+                            .margin(egui::Margin::ZERO)
+                            .font(egui::FontId::new(25.0 * fonts::scale(), rivet_look::live::editor_bold_family())) // check-app: allow (the note font the person picked; ui_font is the interface font)
+                            .text_color(v.strong_text_color())
+                            .hint_text("Untitled")
+                            .desired_width(w),
+                    );
+                    if beside && read_button(ui) {
+                        read_now = true;
+                    }
+                    tr
+                })
+                .inner;
             let tr = tr.accessible_name("Note title");
             let tr = if tr.has_focus() { tr } else { tr.on_hover_text("Click to rename the note") };
             if tr.changed() {
@@ -1750,6 +1767,9 @@ impl NotesApp {
         }
         if let Some(a) = node_act {
             self.node_act(&ctx, a, now);
+        }
+        if read_now {
+            self.toggle_reading(&ctx);
         }
         match zoom_act {
             Some(ZoomAct::To(line)) => self.zoom_to(&ctx, line),
