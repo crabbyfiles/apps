@@ -149,7 +149,7 @@ impl RivetApp {
             return cols;
         }
         if let Some(err) = self.tab().error.clone() {
-            rivet_look::empty::page(ui, None, "Can’t open this folder", &err, "");
+            rivet_look::empty::page(ui, None, "Can't open this folder", &err, "");
             return cols;
         }
         // Column view draws its own empty folder (the parents' columns still show).
