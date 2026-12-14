@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- The live/source mode button moved from the window's toolbar to the note's breadcrumb line, beside the reading view's eye (or beside the title when breadcrumbs are off). It still switches every note; with no note open, use View → Live Mode or Quick Actions.
+
 ## 0.7.0
 
 Templates for the notes you write every week, and a graph for the ones you forgot you wrote. Plus Zen mode, links to any block, and fixes so what you type stays where you typed it.
