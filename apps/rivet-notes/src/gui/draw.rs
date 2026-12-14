@@ -1350,7 +1350,7 @@ impl NotesApp {
                             Some((start, sugg)) if self.link_hide != Some(start) => {
                                 if !sugg.is_empty() {
                                     let at = out.galley.pos_from_cursor(cc).translate(out.galley_pos.to_vec2());
-                                    if let Some(pick) = link_popup(&ctx, at.left_bottom() + Vec2::new(0.0, 4.0), &sugg, &mut self.link_sel) {
+                                    if let Some(pick) = link_popup(&ctx, at, self.page_rect, &sugg, &mut self.link_sel) {
                                         self.link_pending = Some((start, c, pick));
                                         ctx.request_repaint();
                                     }
@@ -1371,7 +1371,7 @@ impl NotesApp {
                                 let items = crate::slash::matches_in(&q, todos_on, crate::slash::bullet_at(&d.body, start).is_some());
                                 if !items.is_empty() {
                                     let at = out.galley.pos_from_cursor(cc).translate(out.galley_pos.to_vec2());
-                                    if let Some(k) = slash_popup(&ctx, at.left_bottom() + Vec2::new(0.0, 4.0), &items, &mut self.slash_sel) {
+                                    if let Some(k) = slash_popup(&ctx, at, self.page_rect, &items, &mut self.slash_sel) {
                                         self.slash_pending = Some((start, c, k));
                                         ctx.request_repaint();
                                     }
@@ -2194,22 +2194,42 @@ fn link_suggestions(notes: &[Note], open: &Path, typed: &str) -> Vec<String> {
     scored.into_iter().take(8).map(|(_, n)| n.title.clone()).collect()
 }
 
-/// The slash menu at `pos` (above it when there's no room below). Returns the item clicked.
-fn slash_popup(ctx: &egui::Context, pos: Pos2, items: &[&crate::slash::Item], sel: &mut usize) -> Option<crate::slash::Kind> {
+/// Where a popup `size` big goes for the caret at `at`, inside `bounds` (the note's page): under
+/// the line when it fits, over it otherwise, and when neither fits, on the roomier side with its
+/// height cut to that room (its list scrolls). Returns its top left and the height it gets.
+fn popup_place(at: Rect, size: Vec2, bounds: Rect) -> (Pos2, f32) {
+    const GAP: f32 = 4.0;
+    let below = bounds.bottom() - (at.bottom() + GAP);
+    let above = (at.top() - GAP) - bounds.top();
+    let x = at.left().min(bounds.right() - size.x).max(bounds.left());
+    if size.y <= below {
+        (Pos2::new(x, at.bottom() + GAP), size.y)
+    } else if size.y <= above {
+        (Pos2::new(x, at.top() - GAP - size.y), size.y)
+    } else if below >= above {
+        (Pos2::new(x, at.bottom() + GAP), below.max(0.0))
+    } else {
+        (Pos2::new(x, bounds.top()), above.max(0.0))
+    }
+}
+
+/// The slash menu for the caret at `at`, kept inside `bounds`. Returns the item clicked.
+fn slash_popup(ctx: &egui::Context, at: Rect, bounds: Rect, items: &[&crate::slash::Item], sel: &mut usize) -> Option<crate::slash::Kind> {
     *sel = (*sel).min(items.len().saturating_sub(1));
     let mut picked = None;
     let row_h = 40.0;
+    // The heading, the key hint and the frame's margins around the rows.
+    let chrome = 54.0;
     let shown = items.len().min(8);
-    let h = shown as f32 * row_h + 40.0;
-    let screen = ctx.content_rect();
-    let pos = if pos.y + h > screen.bottom() - 8.0 { Pos2::new(pos.x, (pos.y - h - 28.0).max(screen.top() + 8.0)) } else { pos };
+    let (pos, h) = popup_place(at, Vec2::new(292.0, shown as f32 * row_h + chrome), bounds);
+    let rows_h = (h - chrome).max(row_h * 2.0);
     egui::Area::new(egui::Id::unique("slash-menu")).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
         egui::Frame::popup(ui.style()).corner_radius(r_md()).inner_margin(egui::Margin::same(6)).show(ui, |ui| {
             ui.set_width(280.0);
             let v = ui.visuals().clone();
             ui.label(egui::RichText::new("BLOCKS").font(fonts::ui_font(10.5)).color(v.weak_text_color()));
             ui.add_space(2.0);
-            egui::ScrollArea::vertical().max_height(row_h * 8.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(rows_h).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (i, it) in items.iter().enumerate() {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(280.0, row_h), Sense::click());
@@ -2235,24 +2255,27 @@ fn slash_popup(ctx: &egui::Context, pos: Pos2, items: &[&crate::slash::Item], se
                 }
             });
             ui.add_space(2.0);
-            ui.label(egui::RichText::new("Enter to add  ·  Esc to hide").size(11.0).color(v.weak_text_color()));
+            ui.label(egui::RichText::new(rivet_look::quick::legend(&[("Up/Down", "choose"), ("Enter", "add"), ("Esc", "close")])).size(11.0).color(v.weak_text_color()));
         });
     });
     picked
 }
 
-/// The list of suggestions at `pos`: notes, or a note's headings and blocks. Returns the one
-/// clicked.
-fn link_popup(ctx: &egui::Context, pos: Pos2, sugg: &[Sugg], sel: &mut usize) -> Option<Sugg> {
+/// The list of suggestions for the caret at `at`, kept inside `bounds`: notes, or a note's
+/// headings and blocks. Returns the one clicked.
+fn link_popup(ctx: &egui::Context, at: Rect, bounds: Rect, sugg: &[Sugg], sel: &mut usize) -> Option<Sugg> {
     *sel = (*sel).min(sugg.len().saturating_sub(1));
     let mut picked = None;
     let wide = sugg.iter().any(|s| !s.kind.is_empty());
-    let w = if wide { 340.0 } else { 260.0 };
+    let w = if wide { 340.0 } else { 300.0 };
+    let chrome = 34.0;
+    let (pos, h) = popup_place(at, Vec2::new(w + 8.0, sugg.len().min(10) as f32 * 26.0 + chrome), bounds);
+    let rows_h = (h - chrome).max(26.0 * 2.0);
     egui::Area::new(egui::Id::unique("link-suggestions")).order(egui::Order::Foreground).fixed_pos(pos).show(ctx, |ui| {
         egui::Frame::popup(ui.style()).corner_radius(r_md()).inner_margin(egui::Margin::same(4)).show(ui, |ui| {
             ui.set_width(w);
             let v = ui.visuals().clone();
-            egui::ScrollArea::vertical().max_height(26.0 * 10.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().max_height(rows_h).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 for (i, s) in sugg.iter().enumerate() {
                     let (r, resp) = ui.allocate_exact_size(Vec2::new(w, 26.0), Sense::click());
@@ -2281,7 +2304,7 @@ fn link_popup(ctx: &egui::Context, pos: Pos2, sugg: &[Sugg], sel: &mut usize) ->
                 }
             });
             ui.add_space(2.0);
-            ui.label(egui::RichText::new("Enter or Tab to link  ·  Esc to hide").size(11.0).color(v.weak_text_color()));
+            ui.label(egui::RichText::new(rivet_look::quick::legend(&[("Up/Down", "choose"), ("Enter or Tab", "link"), ("Esc", "close")])).size(11.0).color(v.weak_text_color()));
         });
     });
     picked

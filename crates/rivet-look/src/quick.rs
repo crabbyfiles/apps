@@ -34,6 +34,12 @@ pub struct QuickPanel {
     pub focus: bool,
 }
 
+/// A key legend, the one wording for the quick panels and the popups that list choices (a slash
+/// menu, link suggestions): each key and what it does, as in "Up/Down choose   ·   Esc close".
+pub fn legend(keys: &[(&str, &str)]) -> String {
+    keys.iter().map(|(k, does)| format!("{k} {does}")).collect::<Vec<_>>().join("   ·   ")
+}
+
 /// The words around the panel.
 pub struct QuickText<'a> {
     pub hint: &'a str,
@@ -261,7 +267,12 @@ pub fn fuzzy_score(name: &str, typed: &str) -> Option<i32> {
 
 #[cfg(test)]
 mod tests {
-    use super::fuzzy_score;
+    use super::{fuzzy_score, legend};
+
+    #[test]
+    fn legend_names_each_key_and_what_it_does() {
+        assert_eq!(legend(&[("Up/Down", "choose"), ("Enter or Tab", "link"), ("Esc", "close")]), "Up/Down choose   ·   Enter or Tab link   ·   Esc close");
+    }
 
     #[test]
     fn fuzzy_order() {
