@@ -2,7 +2,7 @@
 
 ## 0.14.1
 
-Safer copying, renaming and bookmarks, two crash fixes, and a polish pass.
+A folder copied into itself no longer fills the disk trying. Plus safer renames and bookmarks, two crash fixes and a polish pass.
 
 ### Fixed
 
