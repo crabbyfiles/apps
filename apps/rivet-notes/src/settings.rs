@@ -84,6 +84,8 @@ pub struct Settings {
     pub memories_asked: bool,
     /// Headings in the theme's colors, a color for each level.
     pub colored_headings: bool,
+    /// Zen mode dims every paragraph but the one being written.
+    pub zen_dim: bool,
 }
 
 impl Default for Settings {
@@ -126,6 +128,7 @@ pub fn portable() -> burrow_bubble_client::settings::Portable {
             "edit_mode",
             "show_breadcrumbs",
             "colored_headings",
+            "zen_dim",
             "daily_notes",
             "super_todos",
             "todo_view",
@@ -210,6 +213,7 @@ impl Settings {
             collapsed: list("collapsed"),
             memories_asked: f.get("memories_offer") == Some("asked"),
             colored_headings: f.flag("colored_headings", false),
+            zen_dim: f.flag("zen_dim", false),
         }
     }
 
@@ -239,6 +243,7 @@ impl Settings {
         f.set("edit_mode", if self.live_mode { "live" } else { "source" });
         f.set("show_breadcrumbs", self.show_breadcrumbs);
         f.set("colored_headings", self.colored_headings);
+        f.set("zen_dim", self.zen_dim);
         f.set("daily_notes", self.daily_notes);
         f.set("super_todos", self.super_todos);
         f.set("todo_view", if self.todo_board { "board" } else { "list" });

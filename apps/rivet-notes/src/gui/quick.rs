@@ -36,6 +36,8 @@ enum Cmd {
     Centered,
     LiveMode,
     ColoredHeadings,
+    Zen,
+    ZenDim,
     Theme(Mode),
     Preferences,
     Reload,
@@ -86,6 +88,8 @@ impl NotesApp {
         add("Editor", "Live Mode", "", Some(self.s.live_mode), Cmd::LiveMode, true);
         add("Editor", "Colored Headings", "", Some(self.s.colored_headings), Cmd::ColoredHeadings, true);
         add("View", "Center Notes by Default", "", Some(self.s.centered), Cmd::Centered, true);
+        add("View", "Zen Mode", "F12", Some(self.zen.is_some()), Cmd::Zen, true);
+        add("Editor", "Dim Other Paragraphs in Zen Mode", "", Some(self.s.zen_dim), Cmd::ZenDim, true);
         add("Theme", "Follow System", "", Some(self.s.look.mode == Mode::System && !self.s.look.follow_desktop_colors), Cmd::Theme(Mode::System), true);
         add("Theme", "Light", "", Some(self.s.look.mode == Mode::Light && !self.s.look.follow_desktop_colors), Cmd::Theme(Mode::Light), true);
         add("Theme", "Dark", "", Some(self.s.look.mode == Mode::Dark && !self.s.look.follow_desktop_colors), Cmd::Theme(Mode::Dark), true);
@@ -193,7 +197,7 @@ impl NotesApp {
                 match panel.show(ctx, "notes-quick-actions", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => match ranked.get(i) {
                         // On / off options keep the list open, to flip several in a row.
-                        Some((_, a)) if a.state.is_some() && !matches!(a.cmd, Cmd::Theme(_)) => {
+                        Some((_, a)) if a.state.is_some() && !matches!(a.cmd, Cmd::Theme(_) | Cmd::Zen) => {
                             self.run(ctx, a.cmd.clone());
                             None
                         }
@@ -236,6 +240,8 @@ impl NotesApp {
             Cmd::Centered => self.s.centered = !self.s.centered,
             Cmd::LiveMode => self.s.live_mode = !self.s.live_mode,
             Cmd::ColoredHeadings => self.s.colored_headings = !self.s.colored_headings,
+            Cmd::Zen => self.toggle_zen(ctx),
+            Cmd::ZenDim => self.s.zen_dim = !self.s.zen_dim,
             Cmd::Theme(m) => {
                 self.s.look.mode = m;
                 self.s.look.follow_desktop_colors = false;
