@@ -1,1 +1,0 @@
-- Closing the window while files are being copied or moved asks first, since closing stops them partway.

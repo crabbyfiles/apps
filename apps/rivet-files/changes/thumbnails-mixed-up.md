@@ -1,1 +1,0 @@
-- Pictures made in the same second no longer show each other's thumbnails.
