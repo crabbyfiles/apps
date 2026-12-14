@@ -55,8 +55,8 @@ impl Page {
     /// More words the sidebar's search finds the page by.
     fn keywords(self) -> &'static str {
         match self {
-            Page::Appearance => "theme dark light colors menu bar",
-            Page::Editor => "markdown font spacing properties frontmatter save",
+            Page::Appearance => "theme dark light colors menu bar headings",
+            Page::Editor => "markdown font spacing properties frontmatter save zen focus dim",
             Page::Sidebar => "folders tags panels",
             Page::Vaults => "folders open add shared",
             Page::Modules => "todo daily journal templates",
@@ -106,7 +106,7 @@ const KEYS: [(&str, &[(&str, &str)]); 4] = [
             ("Quick Actions: every command", "Shift+Ctrl+P"),
         ],
     ),
-    ("View", &[("Reading view (Esc closes it)", "Ctrl+Space"), ("Graph of the vault (Esc closes it)", "Ctrl+G"), ("Switch folders / tags", "Ctrl+T"), ("Show or hide the sidebar", "F9"), ("Show or hide Peek", "F11"), ("Show or hide the menu bar", "Ctrl+M"), ("Preferences", "Ctrl+,")]),
+    ("View", &[("Reading view (Esc closes it)", "Ctrl+Space"), ("Graph of the vault (Esc closes it)", "Ctrl+G"), ("Switch folders / tags", "Ctrl+T"), ("Show or hide the sidebar", "F9"), ("Show or hide Peek", "F11"), ("Zen mode: only the note (Esc leaves it)", "F12"), ("Show or hide the menu bar", "Ctrl+M"), ("Preferences", "Ctrl+,")]),
     (
         "Journal blocks",
         &[
@@ -203,6 +203,10 @@ impl NotesApp {
                         ui.add_space(4.0);
                         hint(ui, "A width chosen in Peek (F11) is kept for that note.");
                     });
+                    section(ui, "Headings", &mut |ui| {
+                        ui.checkbox(&mut self.s.colored_headings, "Colored headings");
+                        hint(ui, "Each level gets a color from your theme, in live mode and the reading view.");
+                    });
                     section(ui, "Window", &mut |ui| {
                         ui.checkbox(&mut self.s.show_menubar, "Menu bar");
                         ui.checkbox(&mut self.s.show_statusbar, "Status bar");
@@ -276,6 +280,10 @@ impl NotesApp {
                     section(ui, "Notes", &mut |ui| {
                         ui.checkbox(&mut self.s.show_properties, "Show properties (the frontmatter) above the text");
                         hint(ui, "Notes save a second after you stop typing.");
+                    });
+                    section(ui, "Zen mode", &mut |ui| {
+                        ui.checkbox(&mut self.s.zen_dim, "Dim all but the paragraph you're writing");
+                        hint(ui, "Zen mode (F12) shows only the note. Esc or F12 leaves it.");
                     });
                 }
                 Page::Sidebar => {

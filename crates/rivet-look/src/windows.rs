@@ -43,7 +43,7 @@ const HEADER_H: f32 = 36.0;
 /// which is itself above the app's chrome and content, so a window over any of them reads as
 /// raised. Light looks are already near white there, and lean on the edge and the shadow;
 /// terminal mode stays flat.
-fn surface(v: &egui::Visuals) -> Color32 {
+pub fn surface(v: &egui::Visuals) -> Color32 {
     if !v.dark_mode || crate::theme::square() {
         return v.window_fill;
     }

@@ -4,6 +4,7 @@
 
 mod draw;
 mod graph_view;
+mod headings;
 mod journal;
 
 pub(crate) use journal::parse_target;
@@ -17,6 +18,7 @@ mod resolve;
 mod share;
 mod templates;
 mod todos;
+mod zen;
 mod zoom;
 
 use std::collections::BTreeMap;
@@ -239,6 +241,8 @@ pub struct NotesApp {
     graph: graph_view::GraphPage,
     /// Peek's Graph card.
     peek_graph: graph_view::GraphView,
+    /// Zen mode, while it's on (for this session only).
+    zen: Option<zen::Zen>,
 }
 
 const SAVE_AFTER: f64 = 1.0;
@@ -305,6 +309,10 @@ impl NotesApp {
         }
         if std::env::var_os("RIVET_NOTES_PEEK").is_some() {
             s.show_peek = true;
+        }
+        // Test hook: RIVET_NOTES_HEADINGS colors the headings.
+        if std::env::var_os("RIVET_NOTES_HEADINGS").is_some() {
+            s.colored_headings = true;
         }
         match std::env::var("RIVET_NOTES_WIDTH").as_deref() {
             Ok("centered") => s.centered = true,
@@ -388,6 +396,7 @@ impl NotesApp {
             graph_open: false,
             graph: Default::default(),
             peek_graph: Default::default(),
+            zen: None,
             memories_offer: if checking { std::env::var("RIVET_NOTES_MEMORIES").ok().filter(|v| v == "offer").map(|_| vault::rivet_memories()) } else { None },
             cloud: if checking {
                 crate::cloud::Ui::sample()
@@ -563,6 +572,13 @@ impl NotesApp {
             app.graph.search = std::env::var("RIVET_NOTES_GRAPH_SEARCH").unwrap_or_default();
         }
         app.resolve_hook();
+        // Test hook for checks: RIVET_NOTES_ZEN=1 starts in Zen mode (=bar with its bar down, =dim
+        // dimming all but the caret's paragraph).
+        if checking && let Ok(z) = std::env::var("RIVET_NOTES_ZEN") {
+            app.s.zen_dim = z == "dim";
+            app.toggle_zen(&_cc.egui_ctx);
+            app.zen_settled();
+        }
         // Test hook for checks: RIVET_NOTES_RETITLE with RIVET_NOTES_WRITE renames the open note
         // as if its title had been typed in the heading (only on a throwaway vault).
         if let Ok(t) = std::env::var("RIVET_NOTES_RETITLE")
@@ -578,6 +594,19 @@ impl NotesApp {
 
     fn choice(&self) -> Choice {
         self.s.look.choice()
+    }
+
+    /// Colored headings, H1 to H6, when they're on: from the palette the window follows and its
+    /// accent, readable on the note's page.
+    fn heading_colors(&self, v: &egui::Visuals) -> Option<[egui::Color32; 6]> {
+        if !self.s.colored_headings {
+            return None;
+        }
+        let c = self.choice();
+        let accent = self.look.accent(&c);
+        // Readable on the note's page and on the reading view's window. The palette's other colors go with its own accent only (not with one chosen in Notes).
+        let pal = rivet_look::palette::shown(self.look.palette(), c.follow_desktop_colors).filter(|p| p.accent == Some(accent));
+        Some(headings::colors(pal, accent, v.strong_text_color(), &[v.extreme_bg_color, v.panel_fill, rivet_look::windows::surface(v)]))
     }
 
     fn icon(&mut self, ctx: &egui::Context, names: &[&str], px: f32) -> Option<egui::TextureHandle> {
@@ -1163,7 +1192,7 @@ impl NotesApp {
         if insert_template && self.doc.is_some() {
             self.toggle_quick(quick::QuickKind::Template(templates::Use::Insert));
         }
-        let (f, n, s, comma, m, b, st, t, qa, qo, find, pk, day) = ctx.input_mut(|i| {
+        let (f, n, s, comma, m, b, st, t, qa, qo, find, pk, day, zen) = ctx.input_mut(|i| {
             (
                 // Shift first: a plain Ctrl+N pattern also matches with Shift held.
                 i.consume_shortcut(&KeyboardShortcut::new(shift, Key::N)),
@@ -1179,8 +1208,12 @@ impl NotesApp {
                 i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::F)),
                 i.consume_shortcut(&KeyboardShortcut::new(Modifiers::NONE, Key::F11)),
                 daily_on && i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::D)),
+                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::NONE, Key::F12)),
             )
         });
+        if zen {
+            self.toggle_zen(ctx);
+        }
         if st {
             self.make_super_todo();
         }
@@ -1234,7 +1267,7 @@ impl NotesApp {
             self.toggle_quick(quick::QuickKind::Open);
         }
         if find {
-            ctx.memory_mut(|m| m.request_focus(egui::Id::unique("notes-search")));
+            self.find(ctx);
         }
         // Back and forward through the notes and zooms shown: Ctrl+[ and Ctrl+], or the
         // mouse's side buttons. Ctrl+Esc (or Shift+Esc, where the desktop takes Ctrl+Esc) zooms
@@ -1265,12 +1298,21 @@ impl NotesApp {
             }
         }
         // Ctrl+G: the graph of the vault. Esc closes it, when nothing else has the keyboard.
-        let (graph, esc) = ctx.input_mut(|i| (i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::G)), self.graph_open && self.quick.is_none() && !typing && i.consume_key(Modifiers::NONE, Key::Escape)));
-        if graph && self.vault.is_some() {
+        let (graph, esc) = ctx.input_mut(|i| (i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::G)), self.graph_open && self.zen.is_none() && self.quick.is_none() && !typing && i.consume_key(Modifiers::NONE, Key::Escape)));
+        if graph && self.vault.is_some() && self.zen.is_none() {
             self.toggle_graph(false);
         }
         if esc {
             self.graph_open = false;
+        }
+    }
+
+    /// Find: the search field, or in Zen mode (no sidebar) Quick Open.
+    fn find(&mut self, ctx: &egui::Context) {
+        if self.zen.is_none() {
+            ctx.memory_mut(|m| m.request_focus(egui::Id::unique("notes-search")));
+        } else if self.vault.is_some() && self.quick.is_none() {
+            self.toggle_quick(quick::QuickKind::Open);
         }
     }
 
@@ -1331,7 +1373,7 @@ impl NotesApp {
             }
             m.separator();
             if m.item("Find", "Ctrl+F", true) {
-                ctx.memory_mut(|m| m.request_focus(egui::Id::unique("notes-search")));
+                self.find(ctx);
             }
             m.separator();
             if m.item("Preferences", "Ctrl+,", true) {
@@ -1390,6 +1432,9 @@ impl NotesApp {
             }
             if m.check("Graph", "Ctrl+G", self.graph_open) {
                 self.toggle_graph(self.graph_open && self.graph.local);
+            }
+            if m.check("Zen Mode", "F12", self.zen.is_some()) {
+                self.toggle_zen(ctx);
             }
             if m.item("Reload Vault", "F5", true) {
                 self.rescan();
@@ -1556,6 +1601,7 @@ impl eframe::App for NotesApp {
             self.ask_memories(&ctx);
         }
         self.follow_memories(&ctx);
+        self.zen_begin(&ctx);
         self.shortcuts(&ctx);
         self.place_caret(&ctx);
         let now = ctx.input(|i| i.time);
@@ -1628,6 +1674,7 @@ impl eframe::App for NotesApp {
         appmenu.keys(&ctx);
         appmenu.frame(&ctx, |m| self.menus(m, &ctx));
         self.draw(ui, &ctx);
+        self.zen_end(&ctx);
         if let Some(shot) = self.shot.as_mut() {
             shot.step(&ctx);
         }

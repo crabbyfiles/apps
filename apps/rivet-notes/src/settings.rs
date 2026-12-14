@@ -91,6 +91,10 @@ pub struct Settings {
     pub graph_folder_colors: bool,
     /// How many links away the open note's graph reaches (1 or 2).
     pub graph_depth: usize,
+    /// Headings in the theme's colors, a color for each level.
+    pub colored_headings: bool,
+    /// Zen mode dims every paragraph but the one being written.
+    pub zen_dim: bool,
 }
 
 impl Default for Settings {
@@ -132,6 +136,8 @@ pub fn portable() -> burrow_bubble_client::settings::Portable {
             "show_peek",
             "edit_mode",
             "show_breadcrumbs",
+            "colored_headings",
+            "zen_dim",
             "daily_notes",
             "super_todos",
             "todo_view",
@@ -227,6 +233,8 @@ impl Settings {
             graph_daily: f.flag("graph_daily", true),
             graph_folder_colors: f.flag("graph_folder_colors", false),
             graph_depth: f.value("graph_depth", 1usize).clamp(1, 2),
+            colored_headings: f.flag("colored_headings", false),
+            zen_dim: f.flag("zen_dim", false),
         }
     }
 
@@ -255,6 +263,8 @@ impl Settings {
         f.set("show_peek", self.show_peek);
         f.set("edit_mode", if self.live_mode { "live" } else { "source" });
         f.set("show_breadcrumbs", self.show_breadcrumbs);
+        f.set("colored_headings", self.colored_headings);
+        f.set("zen_dim", self.zen_dim);
         f.set("daily_notes", self.daily_notes);
         f.set("super_todos", self.super_todos);
         f.set("todo_view", if self.todo_board { "board" } else { "list" });

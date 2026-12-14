@@ -370,6 +370,44 @@ and its neighbors (see Graph). A width chosen in Peek is that note's
 own (it follows the note when it's renamed or moved; its Reset button drops it). Preferences →
 Appearance → Default note width sets it for every other note.
 
+## Zen mode
+
+F12 (or View → Zen Mode, or Zen Mode in Quick Actions), the key Rivet Files uses for its own Zen
+mode, leaves only the note: the sidebar, Peek, the toolbar, the menu bar, the status bar, the
+breadcrumbs and the properties go, the window goes full screen (where the compositor allows it),
+and the text sits in a centered column at the Centered width. Properties come back while one is
+being added or renamed. Zoomed into a bullet, its breadcrumb stays, small and faint, as the way back
+out. A problem that can't be saved shows over the bottom of the window, as it does without the
+status bar.
+
+Everything else works as usual: typing, journal blocks, zoom, the slash menu, Quick Open (Ctrl+P),
+Quick Actions (Shift+Ctrl+P) and Preferences (Ctrl+,). Ctrl+F opens Quick Open, since the search
+field is in the toolbar.
+
+To leave, press F12 again, or Esc when nothing else wants it: zoomed in, Esc zooms out first, and
+an open menu, panel, question or field being typed in takes Esc before Zen mode does. Moving the
+pointer to the top edge brings down a slim bar with the note's title and **Leave Zen Mode**; it
+shows for a moment on the way in too, then goes when the pointer leaves it. A window that was full
+screen before stays full screen after.
+
+Preferences → Editor → Zen mode → **Dim all but the paragraph you're writing** (off by default)
+fades every paragraph but the caret's: a paragraph runs between blank lines, and each list item,
+heading, quote and code fence starts one of its own.
+
+Zen mode lasts until it's turned off or the window closes: Notes always starts with its bars.
+
+## Colored headings
+
+Preferences → Appearance → Headings → **Colored headings** (also in Quick Actions; off by
+default) gives each heading level a color from the theme: H1 in the accent, H2 in the palette's
+tertiary color and H3 in its secondary color, then H4 to H6 in the same three a step toward the
+text color. When the desktop's palette has no secondary or tertiary color, or Notes uses an accent
+of its own, those two are worked out from the accent, as Rivet's icons do. They change with the
+desktop's colors like everything else. Each one is moved toward the text color until it reads at
+WCAG AA (4.5 to 1) on the note's page and on the reading view's window, in dark and light, Modern
+and Retro. Live mode and the reading view use them; source mode keeps its Markdown colors, and
+pages shared through Burrow Bubble keep their own look.
+
 ## Fonts
 
 Preferences → Editor sets three fonts, the editor's size and its line spacing: **Interface** (menus, sidebar;
@@ -386,6 +424,7 @@ sample shows the editor's fonts as you choose.
 | Ctrl+Space | Reading view (Esc closes it) |
 | Ctrl+G | Graph of the vault (Esc closes it) |
 | F11 | Peek |
+| F12 | Zen mode: only the note, full screen (F12 or Esc leaves it) |
 | Ctrl+F | Search |
 | Ctrl+T | Switch folders / tags, or fold the tags pane when it's below |
 | Ctrl+P | Quick Open: go to any note by typing part of its title or folder |
