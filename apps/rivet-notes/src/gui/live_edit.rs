@@ -55,6 +55,9 @@ pub(super) struct LiveLook {
     pub images: std::collections::HashMap<String, (egui::TextureHandle, Vec2)>,
     /// The note's journal bullets folded (true) or opened, by key.
     pub folds: std::collections::BTreeMap<String, bool>,
+    /// The Journal blocks module: bullets are nodes (selected, zoomed into, folded). Off, a
+    /// list is a plain list, nothing folded.
+    pub journal: bool,
     /// The notes linking to each of its bullets, by block ID.
     pub linked: std::collections::HashMap<String, Vec<String>>,
     /// The line of the bullet the note is zoomed into.
@@ -94,7 +97,7 @@ fn node_ring(p: &egui::Painter, centre: Pos2, size: f32, look: &LiveLook, active
 
 impl LiveLook {
     fn analyze(&self, text: &str, raw: Option<(usize, usize)>, held: Option<(usize, u8)>) -> live::Live {
-        live::analyze_zoomed(text, raw, held, &self.todo_tags, &|s| self.images.get(s).map(|i| i.1.y + 12.0), &|k, c| self.folds.get(k).copied().unwrap_or(c), self.zoom)
+        live::analyze_zoomed(text, raw, held, &self.todo_tags, &|s| self.images.get(s).map(|i| i.1.y + 12.0), &|k, c| self.journal && self.folds.get(k).copied().unwrap_or(c), self.zoom)
     }
 }
 
@@ -580,6 +583,10 @@ pub(super) fn decorate(ui: &egui::Ui, text: &str, raw: Option<(usize, usize)>, h
                 if l.decos.iter().any(|d| matches!(d, Deco::Fold { at, folded: true, .. } if *at == c)) {
                     p.circle_filled(centre, (look.size * 0.45).max(6.5), look.weak.gamma_multiply(0.45));
                 }
+                if !look.journal {
+                    p.circle_filled(centre, (look.size * 0.17).max(2.2), look.accent);
+                    continue;
+                }
                 // A click on the dot selects the bullet, Ctrl+click zooms into it.
                 let hit = Rect::from_center_size(centre, Vec2::splat((look.size * 0.9).max(14.0))).intersect(out.text_clip_rect);
                 let line = starts.partition_point(|s| *s <= c) - 1;
@@ -600,6 +607,7 @@ pub(super) fn decorate(ui: &egui::Ui, text: &str, raw: Option<(usize, usize)>, h
                 boxes.push((hit, Hit::Node(line)));
                 p.circle_filled(centre, (look.size * 0.17).max(2.2), look.accent);
             }
+            Deco::Fold { .. } if !look.journal => {}
             Deco::Fold { at: c, line, folded, under, end } => {
                 // A disclosure left of the bullet: shown while folded, or with the pointer on its line.
                 let a = at(c);

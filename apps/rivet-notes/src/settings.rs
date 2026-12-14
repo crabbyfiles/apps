@@ -70,6 +70,8 @@ pub struct Settings {
     pub attachments_folder: String,
     /// Module: super todos — tasks tagged with one of `todo_tags` get details and the Todos page.
     pub super_todos: bool,
+    /// Module (alpha): journal blocks — bullets as nodes that fold, move and zoom.
+    pub journal_blocks: bool,
     /// The tags that make a task a super todo (without `#`).
     pub todo_tags: Vec<String>,
     /// The Todos page as a board (columns by progress) rather than a list.
@@ -140,6 +142,7 @@ pub fn portable() -> burrow_bubble_client::settings::Portable {
             "zen_dim",
             "daily_notes",
             "super_todos",
+            "journal_blocks",
             "todo_view",
             "todo_width",
             "todo_tags",
@@ -218,6 +221,7 @@ impl Settings {
             templates_folder: f.text_or("templates_folder", crate::templates::FOLDER).trim_matches('/').to_string(),
             attachments_folder: f.text_or("attachments_folder", "Attachments").trim_matches('/').to_string(),
             super_todos: f.flag("super_todos", false),
+            journal_blocks: f.flag("journal_blocks", false),
             todo_tags: match f.get("todo_tags") {
                 Some(v) => v.split(',').map(|t| t.trim().trim_start_matches('#').to_string()).filter(|t| !t.is_empty()).collect(),
                 None => vec!["task".into()],
@@ -267,6 +271,7 @@ impl Settings {
         f.set("zen_dim", self.zen_dim);
         f.set("daily_notes", self.daily_notes);
         f.set("super_todos", self.super_todos);
+        f.set("journal_blocks", self.journal_blocks);
         f.set("todo_view", if self.todo_board { "board" } else { "list" });
         f.set("todo_width", if self.todo_centered { "centered" } else { "full" });
         f.set("todo_tags", self.todo_tags.join(","));

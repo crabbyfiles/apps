@@ -90,19 +90,21 @@ pub fn typing(body: &str, cursor: usize) -> Option<(usize, String)> {
 /// The items matching `query`, best first (Super todo only with that module on).
 #[cfg(test)]
 pub fn matches(query: &str, super_todos: bool) -> Vec<&'static Item> {
-    matches_in(query, super_todos, false)
+    matches_in(query, super_todos, true, false)
 }
 
-/// [`matches`], on a journal bullet's words (`in_bullet`) or not: on one, the menu offers
-/// what a bullet's words can be (a heading, a todo, a quote) and blocks to write under it
-/// (more words, code, a table), not lists.
-pub fn matches_in(query: &str, super_todos: bool, in_bullet: bool) -> Vec<&'static Item> {
+/// [`matches`], with the Journal blocks module on (`journal`) or not, on a journal bullet's
+/// words (`in_bullet`) or not: on one, the menu offers what a bullet's words can be (a
+/// heading, a todo, a quote) and blocks to write under it (more words, code, a table), not lists.
+pub fn matches_in(query: &str, super_todos: bool, journal: bool, in_bullet: bool) -> Vec<&'static Item> {
+    let in_bullet = journal && in_bullet;
     let q = query.trim().to_lowercase();
     let under: &[Item] = if in_bullet { &UNDER } else { &[] };
     let mut scored: Vec<(i32, &Item)> = ITEMS
         .iter()
         .chain(under)
         .filter(|i| super_todos || i.kind != Kind::SuperTodo)
+        .filter(|i| journal || i.kind != Kind::Journal)
         .filter(|i| !(in_bullet && is_list(i.kind)))
         .filter_map(|i| {
             if q.is_empty() {
@@ -270,10 +272,18 @@ mod tests {
     }
 
     #[test]
+    fn without_the_journal_module_a_bullet_is_a_plain_list_item() {
+        let kinds = |b: bool| matches_in("", false, false, b).iter().map(|i| i.kind).collect::<Vec<_>>();
+        assert!(!kinds(false).contains(&Kind::Journal) && kinds(false).contains(&Kind::Bullet));
+        assert!(!kinds(true).contains(&Kind::Table) && kinds(true).contains(&Kind::Bullet), "a bullet's words get the plain menu");
+        assert!(matches_in("journal", false, false, false).iter().all(|i| i.kind != Kind::Journal));
+    }
+
+    #[test]
     fn on_a_bullet_the_menu_changes_it_or_writes_under_it() {
         let t = "- Plan /h2\n";
         assert!(bullet_at(t, 7).is_some() && bullet_at("Plan /h2", 5).is_none());
-        let kinds = |q: &str, b: bool| matches_in(q, false, b).iter().map(|i| i.kind).collect::<Vec<_>>();
+        let kinds = |q: &str, b: bool| matches_in(q, false, true, b).iter().map(|i| i.kind).collect::<Vec<_>>();
         assert!(!kinds("", true).contains(&Kind::Journal) && kinds("", true).contains(&Kind::Table) && kinds("", true).contains(&Kind::Text));
         assert!(kinds("", false).contains(&Kind::Journal) && !kinds("", false).contains(&Kind::Table));
         assert_eq!(kinds("para", true)[0], Kind::Text);

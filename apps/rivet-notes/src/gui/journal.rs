@@ -56,7 +56,10 @@ pub(super) fn unfold_to(folds: &mut Folds, path: &Path, body: &str, line: usize)
 /// Tab, Shift+Tab, Alt+Up/Down (or Shift+Ctrl+Up/Down on a bullet), Ctrl+Up/Down, Enter and Backspace on a journal bullet, before the text
 /// sees them. Returns whether the text changed. `zoom` is the line of the bullet the note is
 /// zoomed into: its words are the title, so nothing moves it or takes it out of its place.
-pub(super) fn keys(ctx: &egui::Context, id: egui::Id, body: &mut String, folds: &mut Folds, path: &Path, live: bool, zoom: Option<usize>) -> bool {
+/// Without the Journal blocks module (`journal` false) a list keeps only what any list does:
+/// Enter, Tab, Shift+Tab and Backspace.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn keys(ctx: &egui::Context, id: egui::Id, body: &mut String, folds: &mut Folds, path: &Path, live: bool, journal: bool, zoom: Option<usize>) -> bool {
     let Some(mut state) = egui::TextEdit::load_state(ctx, id) else { return false };
     let Some(r) = state.cursor.char_range() else { return false };
     let sel = (byte_of(body, r.secondary.index.0), byte_of(body, r.primary.index.0));
@@ -96,16 +99,16 @@ pub(super) fn keys(ctx: &egui::Context, id: egui::Id, body: &mut String, folds: 
             return true;
         }
     }
-    let folded_here = all.iter().position(|x| x.line == b.line).is_some_and(|i| live && b.children && folds.folded(path, &keys_all[i], b.collapsed));
+    let folded_here = all.iter().position(|x| x.line == b.line).is_some_and(|i| live && journal && b.children && folds.folded(path, &keys_all[i], b.collapsed));
     let edit = if any_bullet && take(Key::Tab, false, true, false) {
         Some(outline::outdent(body, sel))
     } else if any_bullet && take(Key::Tab, false, false, false) {
         Some(outline::indent(body, sel))
-    } else if take(Key::ArrowUp, true, false, false) || (on_bullet && take(Key::ArrowUp, false, true, true)) {
+    } else if journal && (take(Key::ArrowUp, true, false, false) || (on_bullet && take(Key::ArrowUp, false, true, true))) {
         Some(outline::move_bullet(body, sel, true))
-    } else if take(Key::ArrowDown, true, false, false) || (on_bullet && take(Key::ArrowDown, false, true, true)) {
+    } else if journal && (take(Key::ArrowDown, true, false, false) || (on_bullet && take(Key::ArrowDown, false, true, true))) {
         Some(outline::move_bullet(body, sel, false))
-    } else if live && take(Key::ArrowUp, false, false, true) {
+    } else if live && journal && take(Key::ArrowUp, false, false, true) {
         // Fold the bullet, or the nearest one above it with bullets under it.
         let target = all.iter().filter(|x| x.line <= first && x.end >= first && x.children).max_by_key(|x| x.line).map(|x| x.line);
         if let Some(t) = target {
@@ -117,7 +120,7 @@ pub(super) fn keys(ctx: &egui::Context, id: egui::Id, body: &mut String, folds: 
             }
         }
         None
-    } else if live && on_bullet && take(Key::ArrowDown, false, false, true) {
+    } else if live && journal && on_bullet && take(Key::ArrowDown, false, false, true) {
         set_fold(folds, path, body, b.line, Some(false));
         None
     } else if live && on_bullet && lo == hi && lo == line_start(body, b.line) + b.text_at && take(Key::Backspace, false, false, false) {

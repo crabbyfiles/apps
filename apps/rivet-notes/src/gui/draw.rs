@@ -610,6 +610,7 @@ impl NotesApp {
         let todos_on = self.s.super_todos;
         let todo_tags = self.todo_tags();
         let live_on = self.s.live_mode;
+        let journal_on = self.s.journal_blocks;
         let mut title_commit: Option<String> = None;
         let mut follow: Option<(String, Option<String>, bool)> = None;
         let mut bullet_act: Option<BulletAct> = None;
@@ -633,7 +634,7 @@ impl NotesApp {
         // Files dropped on the window go into the attachments folder, linked at the cursor.
         self.take_drops(&ctx);
         // Other notes' links to the open note's bullets, counted beside them.
-        let linked = if live_on { self.bullet_links() } else { Default::default() };
+        let linked = if live_on && journal_on { self.bullet_links() } else { Default::default() };
         let cards = if live_on { self.link_cards() } else { Default::default() };
         let journal_key = std::mem::take(&mut self.journal_pending);
         let close_icon = self.icon(&ctx, &["window-close-symbolic"], 12.0);
@@ -649,7 +650,11 @@ impl NotesApp {
             d.zoom = None;
             self.note_msg = Some(("That bullet isn't in this note anymore.".into(), true));
         }
-        let zoom = zoom.filter(|_| live_on);
+        let zoom = zoom.filter(|_| live_on && journal_on);
+        if !journal_on {
+            d.zoom = None;
+            d.node = None;
+        }
         let zoom_before = d.zoom.as_ref().map(|_| d.body.clone());
         // ---- a heading renamed in place: when the caret leaves it, links to it follow
         let mut heading_renamed: Option<(usize, String, String)> = None;
@@ -886,7 +891,7 @@ impl NotesApp {
         {
             let body_id = egui::Id::unique("note-body");
             let focused = ctx.memory(|m| m.has_focus(body_id));
-            let start = journal_key || (focused && ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers { shift: true, ..egui::Modifiers::COMMAND }, Key::J))));
+            let start = journal_on && journal_key || (journal_on && focused && ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers { shift: true, ..egui::Modifiers::COMMAND }, Key::J))));
             // Shift+Ctrl+L: a link to the block at the caret.
             if focused && ctx.input_mut(|i| i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers { shift: true, ..egui::Modifiers::COMMAND }, Key::L))) {
                 let c = egui::TextEdit::load_state(&ctx, body_id).and_then(|s| s.cursor.char_range()).map(|r| r.primary.index.0).unwrap_or(0);
@@ -912,16 +917,16 @@ impl NotesApp {
             // Not while a list of suggestions under the caret has Enter and Tab.
             let caret = if focused { egui::TextEdit::load_state(&ctx, body_id).and_then(|s| s.cursor.char_range()).map(|r| super::journal::byte_of(&d.body, r.primary.index.0)) } else { None };
             let suggesting = caret.is_some_and(|c| {
-                crate::slash::typing(&d.body, c).is_some_and(|(at, q)| self.slash_hide != Some(at) && !crate::slash::matches_in(&q, todos_on, crate::slash::bullet_at(&d.body, at).is_some()).is_empty())
+                crate::slash::typing(&d.body, c).is_some_and(|(at, q)| self.slash_hide != Some(at) && !crate::slash::matches_in(&q, todos_on, journal_on, crate::slash::bullet_at(&d.body, at).is_some()).is_empty())
                     || link_suggest(&self.notes, &d.path, &d.body, c).is_some_and(|(at, s)| self.link_hide != Some(at) && !s.is_empty())
             });
-            if focused && !suggesting && self.task_pop.is_none() && super::journal::keys(&ctx, body_id, &mut d.body, &mut self.folds, &d.path, live_on, zoom) {
+            if focused && !suggesting && self.task_pop.is_none() && super::journal::keys(&ctx, body_id, &mut d.body, &mut self.folds, &d.path, live_on, journal_on, zoom) {
                 changed = true;
             }
             // A selected node: Up and Down select the node above or below, Esc lets go (the caret
             // comes back where it was), Shift+F10 or the menu key opens its menu, and Ctrl+Z
             // undoes what its menu did.
-            if live_on && d.node.is_some() && !egui::Popup::is_any_open(&ctx) && !ctx.text_edit_focused() {
+            if live_on && journal_on && d.node.is_some() && !egui::Popup::is_any_open(&ctx) && !ctx.text_edit_focused() {
                 let mut shown: Vec<(usize, Rect)> = d.live_boxes.iter().filter_map(|(r, h)| if let super::live_edit::Hit::Node(n) = h { Some((*n, *r)) } else { None }).collect();
                 shown.sort_by_key(|x| x.0);
                 let none = egui::Modifiers::NONE;
@@ -952,7 +957,7 @@ impl NotesApp {
             }
             // Zoom: Alt+Right into the caret's bullet, Alt+Left and Esc out a level.
             let free = !suggesting && self.task_pop.is_none() && !egui::Popup::is_any_open(&ctx) && (focused || ctx.memory(|m| m.focused().is_none()));
-            if live_on && free {
+            if live_on && journal_on && free {
                 let alt = egui::Modifiers::ALT;
                 let (zin, zout, esc) = ctx.input_mut(|i| (focused && i.consume_key(alt, Key::ArrowRight), zoom.is_some() && i.consume_key(alt, Key::ArrowLeft), zoom.is_some() && i.consume_shortcut(&egui::KeyboardShortcut::new(egui::Modifiers::NONE, Key::Escape))));
                 if zin && let Some(c) = caret {
@@ -984,7 +989,7 @@ impl NotesApp {
         }
         let live_held = d.live_held;
         // The branch to draw guides for: the selected node's, else the caret's bullet's.
-        let branch = if live_on {
+        let branch = if live_on && journal_on {
             let caret_line = live_raw.map(|(a, _)| d.body[..a].matches('\n').count());
             d.node.or_else(|| caret_line.and_then(|n| crate::outline::bullets(&d.body).into_iter().filter(|b| b.line <= n && b.end >= n).max_by_key(|b| b.line).map(|b| b.line)))
         } else {
@@ -1006,6 +1011,7 @@ impl NotesApp {
             todo_tags: if todos_on { todo_tags.clone() } else { Vec::new() },
             images,
             folds: self.folds.of(&d.path),
+            journal: journal_on,
             linked,
             zoom,
             cards,
@@ -1143,7 +1149,7 @@ impl NotesApp {
                         && let Some((start, q)) = crate::slash::typing(&d.body, c)
                         && self.slash_hide != Some(start)
                     {
-                        let items = crate::slash::matches_in(&q, todos_on, crate::slash::bullet_at(&d.body, start).is_some());
+                        let items = crate::slash::matches_in(&q, todos_on, journal_on, crate::slash::bullet_at(&d.body, start).is_some());
                         if !items.is_empty() {
                             let n = items.len();
                             let (up, down, enter, esc) = ctx.input_mut(|i| {
@@ -1251,7 +1257,7 @@ impl NotesApp {
                         .show(ui);
                     (*out.response).clone().accessible_name("Note");
                     // A caret that went into folded bullets comes back out.
-                    if live_on && ctx.memory(|m| m.has_focus(body_id)) {
+                    if live_on && journal_on && ctx.memory(|m| m.has_focus(body_id)) {
                         super::journal::keep_caret_out(&ctx, body_id, &d.body, &self.folds.of(&d.path), self.caret_state.map(|c| c.1), zoom);
                     }
                     // A line a link led to: scrolled to, and lit up for a moment.
@@ -1375,7 +1381,7 @@ impl NotesApp {
                         let c = d.body.char_indices().nth(cc.index.0).map(|(b, _)| b).unwrap_or(d.body.len());
                         match crate::slash::typing(&d.body, c) {
                             Some((start, q)) if self.slash_hide != Some(start) => {
-                                let items = crate::slash::matches_in(&q, todos_on, crate::slash::bullet_at(&d.body, start).is_some());
+                                let items = crate::slash::matches_in(&q, todos_on, journal_on, crate::slash::bullet_at(&d.body, start).is_some());
                                 if !items.is_empty() {
                                     let at = out.galley.pos_from_cursor(cc).translate(out.galley_pos.to_vec2());
                                     if let Some(k) = slash_popup(&ctx, at, self.page_rect, &items, &mut self.slash_sel) {
@@ -1437,7 +1443,9 @@ impl NotesApp {
                             let first = d.body.split('\n').nth(a).unwrap_or("");
                             let row = row_of(a);
                             let grip = Rect::from_center_size(Pos2::new(gx - 22.0, row.center().y), Vec2::new(12.0, 22.0));
-                            (!first.trim().is_empty() && grip.top() >= clip.top() - 4.0 && grip.bottom() <= clip.bottom() + 4.0).then_some((a, b, grip))
+                            // Without the Journal blocks module, bullets get no handle.
+                            let in_list = !journal_on && crate::outline::bullets(&d.body).iter().any(|x| x.line <= n && x.end >= n);
+                            (!first.trim().is_empty() && !in_list && grip.top() >= clip.top() - 4.0 && grip.bottom() <= clip.bottom() + 4.0).then_some((a, b, grip))
                         } else {
                             None
                         };
@@ -1564,7 +1572,7 @@ impl NotesApp {
                     let menu_bullet = opened_on.clone().or_else(|| egui::TextEdit::load_state(ui.ctx(), r.id)).and_then(|s| s.cursor.char_range()).and_then(|c| {
                         let b = super::journal::byte_of(&d.body, c.primary.index.0);
                         let line = d.body[..b].matches('\n').count();
-                        crate::outline::bullets(&d.body).into_iter().find(|x| x.line == line)
+                        crate::outline::bullets(&d.body).into_iter().find(|x| journal_on && x.line == line)
                     });
                     // Any other block: a link to it.
                     let menu_block = if menu_bullet.is_some() {
@@ -1674,9 +1682,11 @@ impl NotesApp {
                                         fmt_pick = Some(*f);
                                     }
                                 }
-                                m.separator();
-                                if m.item("Journal Block", "Shift+Ctrl+J", menu_bullet.is_none()) {
-                                    bullet_act = Some(BulletAct::Start);
+                                if journal_on {
+                                    m.separator();
+                                    if m.item("Journal Block", "Shift+Ctrl+J", menu_bullet.is_none()) {
+                                        bullet_act = Some(BulletAct::Start);
+                                    }
                                 }
                             });
                             if let Some(k) = menu_block {
@@ -2820,6 +2830,7 @@ mod tests {
     fn journal_blocks_sit_between_paragraphs() {
         let none = egui::Modifiers::NONE;
         let mut e = Editor::new("journal", "Prose first.\n\n- [ ] call\n");
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         // Enter after a task: another task; Tab puts it under the first.
         e.select(24, 24);
@@ -2869,6 +2880,7 @@ mod tests {
     fn folding_leaves_the_file_alone() {
         let text = "# Day\n\n- [ ] call\n\t- [x] find the number\n\t- [>] ask about fees\n- [o] lunch\n";
         let mut e = Editor::new("fold", text);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         e.select(14, 14);
         key(&mut e, egui::Key::ArrowUp, egui::Modifiers::COMMAND);
@@ -2895,6 +2907,7 @@ mod tests {
         let shift_cmd = egui::Modifiers { shift: true, ..egui::Modifiers::COMMAND };
         let text = "Prose.\n\n- call\n\t- find the number\n\t- ask about fees\n- lunch\n- walk\n";
         let mut e = Editor::new("move", text);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         e.select(12, 12);
         key(&mut e, egui::Key::ArrowUp, egui::Modifiers::COMMAND);
@@ -2953,6 +2966,7 @@ mod tests {
     fn the_fold_arrow_only_folds() {
         let text = "Day one\n\n- call the printer\n\t- find the number\n\t\t- it's on the receipt\n- lunch\n";
         let mut e = Editor::new("fold-arrow", text);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         let path = e.app.doc.as_ref().unwrap().path.clone();
         let body = egui::Id::unique("note-body");
@@ -2986,8 +3000,61 @@ mod tests {
     }
 
     #[test]
+    fn journal_blocks_are_an_alpha_module_off_by_default() {
+        use super::super::live_edit::Hit;
+        assert!(!crate::settings::Settings::default().journal_blocks);
+        let mut e = Editor::new("journal-off", DAY);
+        assert!(!e.app.s.journal_blocks);
+        e.app.s.live_mode = true;
+        e.settle();
+        // A plain list: no nodes to click, no fold arrows, no guides.
+        let boxes = |e: &Editor| e.app.doc.as_ref().unwrap().live_boxes.iter().filter(|(_, h)| matches!(h, Hit::Node(_) | Hit::Fold(_))).count();
+        assert_eq!(boxes(&e), 0);
+        // Where the dot is with the module on: a click there neither selects nor zooms.
+        e.app.s.journal_blocks = true;
+        e.settle();
+        let dot = bullet_dot(&e, 3);
+        e.app.s.journal_blocks = false;
+        e.settle();
+        e.pass(vec![egui::Event::PointerMoved(dot.center())]);
+        e.settle();
+        let d = e.app.doc.as_ref().unwrap();
+        assert_eq!((boxes(&e), d.nodes.hover), (0, None), "a node shows with the module off");
+        assert!(d.grip.is_none(), "a bullet has a handle with the module off");
+        e.click(dot.center(), egui::PointerButton::Primary);
+        e.settle();
+        assert_eq!(node(&e), None);
+        e.ctrl_click(dot.center());
+        e.settle();
+        assert_eq!((node(&e), zoomed(&e)), (None, None));
+        // The journal keys do nothing; a list's own keys still work.
+        let at = DAY.find("Pair").unwrap();
+        e.select(at, at);
+        assert!(e.app.doc.as_ref().unwrap().nodes.guides.is_empty(), "guides with the module off");
+        key(&mut e, egui::Key::ArrowUp, egui::Modifiers::ALT);
+        key(&mut e, egui::Key::ArrowRight, egui::Modifiers::ALT);
+        assert_eq!((e.text(), zoomed(&e)), (DAY.to_string(), None));
+        let end = DAY.find("Lunch").unwrap() + 5;
+        e.select(end, end);
+        key(&mut e, egui::Key::Enter, egui::Modifiers::NONE);
+        assert!(e.text().contains("- Lunch\n- \n"), "Enter didn't continue the list: {:?}", e.text());
+        // Nothing zooms in, a link to a bullet or history included.
+        e.app.zoom_to(&e.ctx.clone(), Some(2));
+        e.settle();
+        assert_eq!(zoomed(&e), None);
+        // Turned on, the same file is journal blocks again, unchanged on disk.
+        e.app.s.journal_blocks = true;
+        e.settle();
+        assert!(boxes(&e) > 0);
+        e.ctrl_click(bullet_dot(&e, 2).center());
+        e.settle();
+        assert_eq!(zoomed(&e), Some(2));
+    }
+
+    #[test]
     fn ctrl_clicking_a_bullet_zooms_in_and_esc_comes_back_out() {
         let mut e = Editor::new("zoom-click", DAY);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         e.settle();
         let dot = bullet_dot(&e, 3);
@@ -3015,6 +3082,7 @@ mod tests {
     #[test]
     fn zoom_keys_go_in_out_and_all_the_way_out() {
         let mut e = Editor::new("zoom-keys", DAY);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         // Alt+Right on "Check the gutter": zoomed into it.
         let at = DAY.find("Check").unwrap() + 2;
@@ -3040,6 +3108,7 @@ mod tests {
     #[test]
     fn hovering_a_node_rings_it_and_moves_nothing() {
         let mut e = Editor::new("node-hover", DAY);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         e.settle();
         let dot = bullet_dot(&e, 3);
@@ -3059,6 +3128,7 @@ mod tests {
     #[test]
     fn clicking_a_node_selects_it_and_up_down_and_esc_move_and_let_go() {
         let mut e = Editor::new("node-select", DAY);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         let body = egui::Id::unique("note-body");
         e.select(3, 3);
@@ -3099,6 +3169,7 @@ mod tests {
     #[test]
     fn right_clicking_a_node_opens_its_menu() {
         let mut e = Editor::new("node-menu", DAY);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         e.select(3, 3);
         let menu = egui::Id::unique("node-menu");
@@ -3132,6 +3203,7 @@ mod tests {
     #[test]
     fn the_tree_shows_only_in_the_current_branch() {
         let mut e = Editor::new("node-tree", DAY);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         let guides = |e: &Editor| e.app.doc.as_ref().unwrap().nodes.guides.clone();
         // Prose: nothing.
@@ -3163,6 +3235,7 @@ mod tests {
     fn nothing_in_the_note_pokes_through_a_window_over_it() {
         use super::super::live_edit::Hit;
         let mut e = Editor::new("covered", DAY);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         e.settle();
         let dot = bullet_dot(&e, 3);
@@ -3197,6 +3270,7 @@ mod tests {
     #[test]
     fn history_goes_back_and_forward_through_zooms() {
         let mut e = Editor::new("zoom-history", DAY);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         e.settle();
         let ctx = e.ctx.clone();
@@ -3223,6 +3297,7 @@ mod tests {
     #[test]
     fn editing_inside_a_zoom_stays_inside_it() {
         let mut e = Editor::new("zoom-edit", DAY);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         e.settle();
         let ctx = e.ctx.clone();
@@ -3257,6 +3332,7 @@ mod tests {
     #[test]
     fn a_zoom_whose_bullet_is_gone_comes_out() {
         let mut e = Editor::new("zoom-gone", DAY);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         e.settle();
         let ctx = e.ctx.clone();
@@ -3268,8 +3344,26 @@ mod tests {
     }
 
     #[test]
+    fn without_the_journal_module_a_link_to_a_bullet_scrolls_to_it() {
+        let mut e = Editor::new("link-off", "See [[Day#^k3x9qa]] today.\n");
+        let day = e.app.doc.as_ref().unwrap().path.with_file_name("Day.md");
+        let text = "- Standup\n\t- the fix ^k3x9qa\n\t\t- the gutter\n";
+        std::fs::write(&day, text).unwrap();
+        e.app.s.live_mode = true;
+        e.app.rescan();
+        e.settle();
+        e.app.follow_link("Day", Some("^k3x9qa"), false);
+        e.settle();
+        assert_eq!(e.app.doc.as_ref().unwrap().path, day);
+        assert_eq!(zoomed(&e), None);
+        assert_eq!(e.app.doc.as_ref().unwrap().flash.map(|f| f.0), Some(1));
+        assert_eq!(std::fs::read_to_string(&day).unwrap(), text);
+    }
+
+    #[test]
     fn a_link_to_a_bullet_opens_zoomed_and_ctrl_click_opens_the_whole_note() {
         let mut e = Editor::new("zoom-link", "See [[Day#^k3x9qa]] today.\n");
+        e.app.s.journal_blocks = true;
         let here = e.app.doc.as_ref().unwrap().path.clone();
         let day = here.with_file_name("Day.md");
         std::fs::write(&day, "- Standup\n\t- the fix ^k3x9qa\n\t\t- the gutter\n").unwrap();
@@ -3336,6 +3430,7 @@ mod tests {
 
     fn rich(name: &str) -> Editor {
         let mut e = Editor::new(name, RICH);
+        e.app.s.journal_blocks = true;
         let dir = e.app.doc.as_ref().unwrap().path.parent().unwrap().to_path_buf();
         rivet_kit::save_png(&dir.join("shot.png"), &egui::ColorImage::filled([80, 40], egui::Color32::from_rgb(200, 80, 40))).unwrap();
         e.app.s.live_mode = true;
@@ -3833,6 +3928,7 @@ mod tests {
     #[test]
     fn esc_zooms_out_first_then_leaves_zen_mode() {
         let mut e = Editor::new("zen-esc", DAY);
+        e.app.s.journal_blocks = true;
         e.app.s.live_mode = true;
         e.settle();
         key(&mut e, egui::Key::F12, egui::Modifiers::NONE);
