@@ -6,18 +6,26 @@ Thanks for helping. The full guide is on the website:
 - [The Rivet ethos](https://rivetsoft.org/docs/contributing/ethos/): what Rivet is built on, and why.
 - [Building a Rivet app](https://rivetsoft.org/docs/contributing/building-an-app/): an outline for a new app, from the first folder to its first release.
 
-[AGENTS.md](AGENTS.md) has the full map of apps and crates, and [docs/development.md](docs/development.md) the build profiles and releases. The essentials:
+[AGENTS.md](AGENTS.md) has the full map of apps and crates, [docs/README.md](docs/README.md) lists every write-up in `docs/`, and [docs/development.md](docs/development.md) covers the build profiles and releases. The essentials:
+
+## Where to start
+
+Issues labeled [good first issue](https://github.com/rivetsoft/apps/labels/good%20first%20issue) are small and say which files to read and how to test the change. [help wanted](https://github.com/rivetsoft/apps/labels/help%20wanted) marks bigger pieces. Say on an issue that you're taking it, and ask there if anything is unclear.
 
 ## Build and check
 
-You need Rust 1.88 or newer. Plain `cargo build` builds Rivet Files only; name any other app with `-p`.
+You need Rust 1.88 or newer, and the headers for xkbcommon and PAM (`libxkbcommon-dev` and `libpam0g-dev` on Debian and Ubuntu, `libxkbcommon-devel` and `pam-devel` on Fedora). Plain `cargo build` builds Rivet Files only; name any other app with `-p`.
 
 ```sh
 cargo build -p rivet-notes                               # one app
 cargo test -p rivet-notes                                # its tests
-cargo clippy --workspace --all-targets -- -D warnings    # what CI runs: any warning fails it
+cargo clippy --workspace --exclude softcore --exclude softcore-settings --all-targets -- -D warnings
+                                                         # what CI runs: any warning fails it
+utilities/rivet-dev check-app rivet-notes                # what drifts from the shared look and words
 target/debug/rivet-notes --screenshot out.png            # see the change, with no display
 ```
+
+`check-app` also runs in CI, for every app. It points out an app's own colors, radii or fonts where the shared crates have one, and words that break [the copy rules](.claude/skills/rivet-copy/SKILL.md). [docs/testing.md](docs/testing.md) covers the launch tests on stock distributions.
 
 CI builds, tests and lints the whole workspace with `--locked`, so commit `Cargo.lock` with any dependency change, and run `utilities/rivet-dev flatpak-sources` when it gains a crate.
 
@@ -36,6 +44,10 @@ One subject line, `App Name: what changed`, in plain words (`Rivet Shell: notifi
 ## Clean room
 
 Rivet is original work. Don't paste code from other projects; read their docs and write our own. Rivet stays MIT or Apache-2.0: nothing under the GPL, AGPL or LGPL is bundled or linked when building. An app that needs such a library uses the system's copy at run time, or runs it as a separate program.
+
+## Written by hand or with AI
+
+Most of Rivet's code is written with AI coding tools, with the maintainer directing the design and reviewing what lands. Contributions written by hand and contributions written with AI are both welcome. Either way, they go through the same checks and the same review, and the clean-room rule above applies to both: you are the one sending it, so make sure you understand the change and that it's original.
 
 ## Bugs
 
