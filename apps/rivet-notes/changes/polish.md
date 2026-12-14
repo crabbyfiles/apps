@@ -1,4 +1,0 @@
-- A vault with no notes says so, with a New Note button, instead of asking you to pick a note on the left. With the sidebar hidden, the empty page points to Ctrl+P.
-- The template pickers say where templates come from when the vault has none, instead of showing an empty list.
-- A property's text box keeps its text clear of its outline while you type in it.
-- Peek's Show properties is a checkbox, a folder with nothing in it has no triangle, and the live and source button stays off until a vault is open, like the buttons beside it.

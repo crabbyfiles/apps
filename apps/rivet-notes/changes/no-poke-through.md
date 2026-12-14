@@ -1,1 +1,0 @@
-- With Preferences or the reading view open over a note, the note no longer reacts to the pointer underneath: no line handle, fold arrow, node ring, hover card or hand cursor shows through, and a click there can't tick a box or select a bullet. The format bar, link and slash suggestions and a todo's panel wait until the window closes.

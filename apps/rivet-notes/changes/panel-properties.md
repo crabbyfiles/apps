@@ -1,1 +1,0 @@
-- Peek's Properties card edits a note's properties with the same editor as the Properties block above the note: typed rows, tag chips, dates with a calendar, adding, renaming and removing. Each value sits under its name to fit the panel.
