@@ -1,0 +1,1 @@
+- The live/source mode button moved from the window's toolbar to the note's breadcrumb line, beside the reading view's eye (or beside the title when breadcrumbs are off). It still switches every note; with no note open, use View → Live Mode or Quick Actions.

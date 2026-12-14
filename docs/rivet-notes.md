@@ -283,9 +283,10 @@ Optional features, turned on in Preferences → Modules: super todos, daily note
 
 ## Live mode
 
-Two ways to edit, switched with the button left of the reading view's eye at the top right (a
-bolt in live mode, brackets in source mode), or Preferences → Editor, View → Live Mode or Quick
-Actions. The reading view (the eye, Ctrl+Space) works in either:
+Two ways to edit, for every note at once, switched with the button left of the reading view's
+eye in the note's breadcrumb line (or beside the title when breadcrumbs are off): a bolt in live
+mode, brackets in source mode. Preferences → Editor, View → Live Mode and Quick Actions switch it
+too, with or without a note open. The reading view (the eye, Ctrl+Space) works in either:
 
 - **Source**: the Markdown as written, colored.
 - **Live**: you still write Markdown, but every line except the one you're on shows rendered (the line you're on stays
@@ -360,7 +361,7 @@ the common ones (bold, italic, strikethrough, code, link, headings, lists, quote
 
 ## Reading view
 
-Ctrl+Space (or View → Reading View, or the eye on the toolbar) shows the open note as a
+Ctrl+Space (or View → Reading View, or the eye at the right end of the note's breadcrumb line) shows the open note as a
 rendered page: headings, bold and italic, lists and todos, quotes, code blocks with colors and a
 Copy button, tables, rules, links, `#tags` and pictures stored beside the note. Links to other
 notes (`[[Name]]` or a relative `.md` path) open them in place, and Backspace goes back. Arrow
