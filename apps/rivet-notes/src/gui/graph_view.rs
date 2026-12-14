@@ -121,13 +121,18 @@ impl GraphView {
         [self.center[0] + d.x, self.center[1] + d.y]
     }
 
-    /// The zoom and middle that frame the whole graph in `rect`.
+    /// The zoom and middle that frame the whole graph in `rect`, with room round it for the
+    /// biggest node and for the names under the nodes.
     fn fit(&self, rect: Rect) -> Option<(f32, [f32; 2])> {
-        let (lo, hi) = self.layout.bounds()?;
-        let pad = 36.0;
+        let (mut lo, mut hi) = self.layout.bounds()?;
+        let r = self.graph.nodes.iter().map(|n| graph::radius(n.links)).fold(0.0, f32::max);
+        (lo, hi) = ([lo[0] - r, lo[1] - r], [hi[0] + r, hi[1] + r]);
+        // A name is about 6 points a letter at its size, and sits under its node.
+        let name = self.graph.nodes.iter().map(|n| n.label.chars().count()).max().unwrap_or(0) as f32 * 6.0;
+        let (side, top, bottom) = ((name / 2.0).clamp(12.0, 70.0) + 8.0, 10.0, 30.0);
         let (w, h) = ((hi[0] - lo[0]).max(1.0), (hi[1] - lo[1]).max(1.0));
-        let zoom = ((rect.width() - pad * 2.0).max(40.0) / w).min((rect.height() - pad * 2.0).max(40.0) / h).clamp(0.08, 2.2);
-        Some((zoom, [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0]))
+        let zoom = ((rect.width() - side * 2.0).max(40.0) / w).min((rect.height() - top - bottom).max(40.0) / h).clamp(0.08, 2.2);
+        Some((zoom, [(lo[0] + hi[0]) / 2.0, (lo[1] + hi[1]) / 2.0 - (top - bottom) / 2.0 / zoom]))
     }
 
     /// Eases toward framing the whole graph (at once the first time). True while it still has a

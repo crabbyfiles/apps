@@ -66,8 +66,7 @@ links to `.md` files count too. A link finds its note by path, file name or titl
 ## Graph
 
 Ctrl+G (or View → Graph, or Graph in Quick Actions) shows the vault as a graph in place of the
-note: a dot for each note and a line for each pair of notes that link to each other, whichever way
-and however often. A link to a heading or a block counts toward its note; a link to a note that
+note: a dot for each note and a line between two notes when either links to the other, however often. A link to a heading or a block counts toward its note; a link to a note that
 isn't there yet draws nothing. A note's dot grows a little with its links. Esc, the close button
 or Ctrl+G again goes back to the note.
 
@@ -88,14 +87,11 @@ or Ctrl+G again goes back to the note.
   desktop's palette in turn: the accent, its secondary and tertiary colors, then the accent's hue
   turned). These are kept, and follow you with settings sync.
 
-Peek's **Graph** card shows the open note and its neighbors, 1 or 2 links away, drawn the same
-way; pointing and clicking work as on the page, and its button opens it on the Graph page. It's
-the local graph's home because Peek is already where a note's backlinks and links are, so the
-graph sits beside them and needs no room of its own until you want it bigger.
+Peek's **Graph** card shows the open note and its neighbors, 1 or 2 links away, drawn the same way, beside the note's backlinks and links. Pointing and clicking work as in the full graph, and its button opens the full graph.
 
 The graph follows the vault as it changes: a note added, renamed, linked or deleted moves only its
 own dot and lines (a new note starts beside the notes it links to; a renamed one keeps its
-place), and the layout warms just enough for its neighbors to make room. The layout is a
+place), and the rest moves just enough for its neighbors to make room. The layout is a
 force-directed simulation (links pull, dots push apart, Barnes-Hut so each step is about n log n)
 run a step at a time, at most 4 ms of each frame; a vault of 2,000 notes settles in about 200
 steps (`cargo test -p rivet-notes graph` prints the timings).
