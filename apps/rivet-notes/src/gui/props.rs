@@ -554,8 +554,14 @@ fn field(ui: &mut egui::Ui, text: &mut String, hint: &str, w: f32, color: Option
         }
     }
     let under = ui.painter().add(egui::Shape::Noop);
-    let edit =
-        egui::TextEdit::singleline(text).id(id).hint_text(egui::RichText::new(hint).color(v.weak_text_color().gamma_multiply(0.7))).font(fonts::ui_font(13.0)).frame(egui::Frame::NONE).background_color(Color32::TRANSPARENT).desired_width(w).margin(egui::Margin::symmetric(6, 3)).text_color_opt(color);
+    let edit = egui::TextEdit::singleline(text)
+        .id(id)
+        .hint_text(egui::RichText::new(hint).color(v.weak_text_color().gamma_multiply(0.7)))
+        .font(fonts::ui_font(13.0))
+        .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 3)))
+        .background_color(Color32::TRANSPARENT)
+        .desired_width(w)
+        .text_color_opt(color);
     let r = ui.add(edit);
     if r.has_focus() {
         let ink = if rivet_look::theme::retro() { Stroke::new(1.5, v.text_color()) } else { Stroke::new(1.0, v.selection.bg_fill) };

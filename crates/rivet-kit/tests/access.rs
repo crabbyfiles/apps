@@ -47,7 +47,7 @@ fn sample(ui: &mut egui::Ui, quick: &mut QuickPanel, win: &mut windows::WinState
         QuickRow::Item { icon: None, name: "Documents".into(), sub: "~/Documents".into() },
         QuickRow::Command { group: "View".into(), label: "Show hidden files".into(), keys: "Ctrl+H".into(), state: Some(true) },
     ];
-    quick.show(&ctx, "sample-quick", &rows, &QuickText { hint: "Go to a folder or run a command", empty: "Nothing matches", legend: "Enter to open" }, None);
+    quick.show(&ctx, "sample-quick", &rows, &QuickText { hint: "Go to a folder or run a command", empty: "Nothing matches", legend: "Enter to open", none: "" }, None);
 }
 
 #[test]

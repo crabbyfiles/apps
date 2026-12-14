@@ -546,7 +546,7 @@ impl NotesApp {
                     }
                 }
                 Page::About => {
-                    prefs::about(ui, about_icon.as_ref(), "Rivet Notes", env!("CARGO_PKG_VERSION"), "Markdown notes in plain folders, with frontmatter and tags.");
+                    prefs::about(ui, about_icon.as_ref(), "Rivet Notes", env!("CARGO_PKG_VERSION"), "Markdown notes in plain folders, with links, tags and todos.");
                 }
             }
         });
