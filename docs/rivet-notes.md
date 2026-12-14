@@ -352,7 +352,7 @@ field is in the toolbar.
 
 To leave, press F12 again, or Esc when nothing else wants it: zoomed in, Esc zooms out first, and
 an open menu, panel, question or field being typed in takes Esc before Zen mode does. Moving the
-pointer to the top edge brings down a slim bar with the note's title and **Exit Zen Mode**; it
+pointer to the top edge brings down a slim bar with the note's title and **Leave Zen Mode**; it
 shows for a moment on the way in too, then goes when the pointer leaves it. A window that was full
 screen before stays full screen after.
 

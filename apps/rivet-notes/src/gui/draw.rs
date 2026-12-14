@@ -3775,7 +3775,7 @@ mod tests {
         let button = e
             .ctx
             .viewport(|v| v.prev_pass.widgets.layers().filter(|(l, _)| l.order == egui::Order::Foreground).flat_map(|(_, w)| w.iter().filter(|w| w.sense.senses_click() && w.rect.width() < 300.0 && bar.contains(w.rect.center())).map(|w| w.rect).collect::<Vec<_>>()).next())
-            .expect("Exit Zen Mode");
+            .expect("Leave Zen Mode");
         e.click(button.center(), egui::PointerButton::Primary);
         assert!(e.app.zen.is_none(), "{bar:?} {button:?} {:?}", e.app.zen_bar_rect());
         assert_eq!(e.fullscreen, Some(false));
