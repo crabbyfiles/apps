@@ -2,7 +2,7 @@
 
 ## 0.7.0
 
-Templates, a graph of your vault, Zen mode and links to any block, plus fixes so what you type stays where you typed it.
+Templates for the notes you write every week, and a graph for the ones you forgot you wrote. Plus Zen mode, links to any block, and fixes so what you type stays where you typed it.
 
 ### New
 
