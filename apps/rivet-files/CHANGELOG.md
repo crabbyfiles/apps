@@ -2,21 +2,28 @@
 
 ## 0.14.1
 
-- Closing the window while files are being copied or moved asks first, since closing stops them partway.
-- Adding, removing or renaming a bookmark changes only that bookmark in the bookmarks file shared with other file managers. It used to rewrite the file from the copy read at start, which dropped sftp:// and smb:// bookmarks and any added since.
-- Bulk rename never replaces another file. A new name that differs from an existing file's only in upper and lower case is flagged, and undoing or redoing a bulk rename stops when an old name is taken again. When only some items could be renamed, those can be undone.
+Safer copying, renaming and bookmarks, two crash fixes, and a polish pass.
+
+### Fixed
+
 - Copying a folder into itself or one of its subfolders is refused, as moving one already was. It used to copy the folder into its own copy until the disk was full.
+- Bulk rename never replaces another file. A new name that differs from an existing file's only in upper and lower case is flagged, and undoing or redoing a bulk rename stops when an old name is taken again. When only some items could be renamed, those can be undone.
+- Adding, removing or renaming a bookmark changes only that bookmark in the bookmarks file shared with other file managers. It used to rewrite the file from the copy read at start, which dropped sftp:// and smb:// bookmarks and any added since.
+- Closing the window while files are being copied or moved asks first, since closing stops them partway.
 - Fixed two crashes: a Shift-click after the list got shorter (a file deleted, hidden files hidden), and turning off Show Hidden Files from the right-click menu on an empty spot.
 - Choosing a lot of files at once in another app's Open window no longer hangs it.
-- The sidebar's places (Home, Documents, drives, the Trash) are symbols in the text color, so they're easy to read whichever icon theme the file list uses.
-- The Peek button in the status bar no longer stays highlighted while Peek is open, so it looks like the buttons beside it.
 - Pictures made in the same second no longer show each other's thumbnails.
 - In the Retro style, the Preferences pages' headings show their names again instead of empty boxes.
+
+### Changed
+
+- The sidebar's places (Home, Documents, drives, the Trash) are symbols in the text color, so they're easy to read whichever icon theme the file list uses.
+- The Peek button in the status bar no longer stays highlighted while Peek is open, so it looks like the buttons beside it.
+- The right-click menus show the keys for Cut, Copy, Paste, Select All, Create New Folder, Move to Trash and Delete Permanently, as the menu bar does.
+- The status bar says "2 items selected" when only files are selected; "other" is kept for when folders are selected too. Copying and moving show which item they're on ("3 of 7").
 - The Modules page's descriptions wrap before their switches instead of running under them in a narrow window.
 - Bulk Rename's list of methods fits "Uppercase / Lowercase", and its Rename button is the accent color like every other dialog's main button.
 - A folder that can't be opened says so in the same place and size as an empty folder.
-- The status bar says "2 items selected" when only files are selected; "other" is kept for when folders are selected too. Copying and moving show which item they're on ("3 of 7").
-- The right-click menus show the keys for Cut, Copy, Paste, Select All, Create New Folder, Move to Trash and Delete Permanently, as the menu bar does.
 
 ## 0.14.0
 
