@@ -82,6 +82,8 @@ pub struct Settings {
     pub collapsed: Vec<String>,
     /// Notes asked once whether to add Riveting's memory folder as a vault.
     pub memories_asked: bool,
+    /// Zen mode dims every paragraph but the one being written.
+    pub zen_dim: bool,
 }
 
 impl Default for Settings {
@@ -123,6 +125,7 @@ pub fn portable() -> burrow_bubble_client::settings::Portable {
             "show_peek",
             "edit_mode",
             "show_breadcrumbs",
+            "zen_dim",
             "daily_notes",
             "super_todos",
             "todo_view",
@@ -206,6 +209,7 @@ impl Settings {
             vaults: list("vaults").into_iter().map(PathBuf::from).collect(),
             collapsed: list("collapsed"),
             memories_asked: f.get("memories_offer") == Some("asked"),
+            zen_dim: f.flag("zen_dim", false),
         }
     }
 
@@ -234,6 +238,7 @@ impl Settings {
         f.set("show_peek", self.show_peek);
         f.set("edit_mode", if self.live_mode { "live" } else { "source" });
         f.set("show_breadcrumbs", self.show_breadcrumbs);
+        f.set("zen_dim", self.zen_dim);
         f.set("daily_notes", self.daily_notes);
         f.set("super_todos", self.super_todos);
         f.set("todo_view", if self.todo_board { "board" } else { "list" });

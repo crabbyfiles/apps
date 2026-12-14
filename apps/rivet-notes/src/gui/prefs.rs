@@ -56,7 +56,7 @@ impl Page {
     fn keywords(self) -> &'static str {
         match self {
             Page::Appearance => "theme dark light colors menu bar",
-            Page::Editor => "markdown font spacing properties frontmatter save",
+            Page::Editor => "markdown font spacing properties frontmatter save zen focus dim",
             Page::Sidebar => "folders tags panels",
             Page::Vaults => "folders open add shared",
             Page::Modules => "todo daily journal templates",
@@ -106,7 +106,7 @@ const KEYS: [(&str, &[(&str, &str)]); 4] = [
             ("Quick Actions: every command", "Shift+Ctrl+P"),
         ],
     ),
-    ("View", &[("Reading view (Esc closes it)", "Ctrl+Space"), ("Switch folders / tags", "Ctrl+T"), ("Show or hide the sidebar", "F9"), ("Show or hide Peek", "F11"), ("Show or hide the menu bar", "Ctrl+M"), ("Preferences", "Ctrl+,")]),
+    ("View", &[("Reading view (Esc closes it)", "Ctrl+Space"), ("Switch folders / tags", "Ctrl+T"), ("Show or hide the sidebar", "F9"), ("Show or hide Peek", "F11"), ("Zen mode: only the note (Esc leaves it)", "F12"), ("Show or hide the menu bar", "Ctrl+M"), ("Preferences", "Ctrl+,")]),
     (
         "Journal blocks",
         &[
@@ -276,6 +276,10 @@ impl NotesApp {
                     section(ui, "Notes", &mut |ui| {
                         ui.checkbox(&mut self.s.show_properties, "Show properties (the frontmatter) above the text");
                         hint(ui, "Notes save a second after you stop typing.");
+                    });
+                    section(ui, "Zen mode", &mut |ui| {
+                        ui.checkbox(&mut self.s.zen_dim, "Dim all but the paragraph you're writing");
+                        hint(ui, "Zen mode (F12) shows only the note. Esc or F12 leaves it.");
                     });
                 }
                 Page::Sidebar => {
