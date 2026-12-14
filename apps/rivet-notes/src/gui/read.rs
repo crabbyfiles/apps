@@ -40,6 +40,8 @@ struct Pen<'a> {
     gap: f32,
     fg: Color32,
     strong: Color32,
+    /// Colored headings: H1 to H6.
+    headings: Option<[Color32; 6]>,
     weak: Color32,
     accent: Color32,
     code_bg: Color32,
@@ -54,6 +56,11 @@ struct Pen<'a> {
 }
 
 impl Pen<'_> {
+    /// A heading's color: its level's when headings are colored, else the strong text color.
+    fn heading(&self, level: u8) -> Color32 {
+        self.headings.map_or(self.strong, |h| h[(level.max(1) as usize - 1).min(5)])
+    }
+
     fn font(&self, scale: f32) -> egui::FontId {
         egui::FontId::new(self.size * scale, rivet_look::live::editor_family()) // check-app: allow (the note font the person picked; ui_font is the interface font)
     }
@@ -176,9 +183,9 @@ impl Pen<'_> {
                 let scale = [1.9, 1.5, 1.25, 1.1, 1.0, 0.92][(*n as usize - 1).min(5)];
                 ui.add_space(if *n <= 2 { 14.0 } else { 8.0 });
                 let (fg, strong) = (self.fg, self.strong);
-                self.fg = strong;
+                (self.fg, self.strong) = (self.heading(*n), self.heading(*n));
                 self.line(ui, &format!("**{t}**"), scale);
-                self.fg = fg;
+                (self.fg, self.strong) = (fg, strong);
                 if *n <= 2 {
                     ui.add_space(2.0);
                     let r = ui.allocate_exact_size(Vec2::new(width, 1.0), Sense::hover()).0;
@@ -313,11 +320,11 @@ impl Pen<'_> {
                         let pills_w = sup.as_ref().map(|t| if t.due.is_some() { 120.0 } else { 0.0 } + if t.priority != crate::tasks::Priority::None { 24.0 } else { 0.0 }).unwrap_or(0.0);
                         let r = ui.vertical(|ui| {
                             ui.set_max_width((ui.available_width() - pills_w).max(80.0));
-                            let fg = self.fg;
+                            let (fg, strong) = (self.fg, self.strong);
                             if done || faint || it.quote {
                                 self.fg = self.weak;
                             } else if it.heading > 0 {
-                                self.fg = self.strong;
+                                (self.fg, self.strong) = (self.heading(it.heading), self.heading(it.heading));
                             }
                             // A heading's words at its size; a quote's beside its bar.
                             let scale = if it.heading > 0 { [1.9, 1.5, 1.25, 1.1, 1.0, 0.92][(it.heading as usize - 1).min(5)] } else { 1.0 };
@@ -334,7 +341,7 @@ impl Pen<'_> {
                             } else {
                                 self.line(ui, &text, scale);
                             }
-                            self.fg = fg;
+                            (self.fg, self.strong) = (fg, strong);
                         });
                         if let Some(t) = sup {
                             let y = r.response.rect.top() + h / 2.0 + 2.0;
@@ -512,6 +519,7 @@ impl NotesApp {
             gap: (self.s.editor_size * fonts::scale() * (self.s.line_spacing - 1.2)).max(2.0),
             fg: v.text_color(),
             strong: v.strong_text_color(),
+            headings: self.heading_colors(&v),
             weak: v.weak_text_color(),
             accent,
             code_bg,

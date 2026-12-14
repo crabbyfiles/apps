@@ -581,6 +581,7 @@ impl NotesApp {
             (a, builtin_icons::derive_secondary(a), builtin_icons::derive_tertiary(a))
         };
         let colors = highlight::colors(v.text_color(), v.extreme_bg_color, accent_p, accent_s, accent_t);
+        let headings = self.heading_colors(&v);
         // Zen mode hides the properties, unless one is being added, renamed or typed in.
         let zen = self.zen.is_some();
         if let (Some(z), Some(d)) = (self.zen.as_mut(), self.doc.as_ref()) {
@@ -978,6 +979,7 @@ impl NotesApp {
             cards,
             active: d.node,
             branch,
+            headings,
         };
         let mut layouter = |ui: &egui::Ui, buf: &dyn egui::TextBuffer, wrap: f32| {
             if live_on {

@@ -362,6 +362,18 @@ heading, quote and code fence starts one of its own.
 
 Zen mode lasts until it's turned off or the window closes: Notes always starts with its bars.
 
+## Colored headings
+
+Preferences → Appearance → Headings → **Colored headings** (also in Quick Actions; off by
+default) gives each heading level a color from the theme: H1 in the accent, H2 in the palette's
+tertiary color and H3 in its secondary color, then H4 to H6 in the same three a step toward the
+text color. When the desktop's palette has no secondary or tertiary color, or Notes uses an accent
+of its own, those two are worked out from the accent, as Rivet's icons do. They change with the
+desktop's colors like everything else. Each one is moved toward the text color until it reads at
+WCAG AA (4.5 to 1) on the note's page and on the reading view's window, in dark and light, Modern
+and Retro. Live mode and the reading view use them; source mode keeps its Markdown colors, and
+pages shared through Burrow Bubble keep their own look.
+
 ## Fonts
 
 Preferences → Editor sets three fonts, the editor's size and its line spacing: **Interface** (menus, sidebar;

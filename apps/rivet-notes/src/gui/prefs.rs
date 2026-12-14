@@ -55,7 +55,7 @@ impl Page {
     /// More words the sidebar's search finds the page by.
     fn keywords(self) -> &'static str {
         match self {
-            Page::Appearance => "theme dark light colors menu bar",
+            Page::Appearance => "theme dark light colors menu bar headings",
             Page::Editor => "markdown font spacing properties frontmatter save zen focus dim",
             Page::Sidebar => "folders tags panels",
             Page::Vaults => "folders open add shared",
@@ -202,6 +202,10 @@ impl NotesApp {
                         });
                         ui.add_space(4.0);
                         hint(ui, "A width chosen in Peek (F11) is kept for that note.");
+                    });
+                    section(ui, "Headings", &mut |ui| {
+                        ui.checkbox(&mut self.s.colored_headings, "Colored headings");
+                        hint(ui, "Each level gets a color from your theme, in live mode and the reading view.");
                     });
                     section(ui, "Window", &mut |ui| {
                         ui.checkbox(&mut self.s.show_menubar, "Menu bar");

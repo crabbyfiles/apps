@@ -65,6 +65,8 @@ pub(super) struct LiveLook {
     pub active: Option<usize>,
     /// The line of the bullet the caret or the selected node is in: its branch gets guides.
     pub branch: Option<usize>,
+    /// Colored headings: H1 to H6 (else headings are in the strong text color).
+    pub headings: Option<[Color32; 6]>,
 }
 
 /// What [decorate] drew for the nodes, for checks.
@@ -483,7 +485,7 @@ fn format(s: &live::St, hl: Option<Color32>, look: &LiveLook) -> TextFormat {
     } else if s.code {
         look.code
     } else if s.heading > 0 {
-        look.strong
+        look.headings.map_or(look.strong, |h| h[(s.heading as usize - 1).min(5)])
     } else if s.quote || s.done || s.faint {
         look.weak
     } else {

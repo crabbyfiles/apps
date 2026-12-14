@@ -82,6 +82,8 @@ pub struct Settings {
     pub collapsed: Vec<String>,
     /// Notes asked once whether to add Riveting's memory folder as a vault.
     pub memories_asked: bool,
+    /// Headings in the theme's colors, a color for each level.
+    pub colored_headings: bool,
     /// Zen mode dims every paragraph but the one being written.
     pub zen_dim: bool,
 }
@@ -125,6 +127,7 @@ pub fn portable() -> burrow_bubble_client::settings::Portable {
             "show_peek",
             "edit_mode",
             "show_breadcrumbs",
+            "colored_headings",
             "zen_dim",
             "daily_notes",
             "super_todos",
@@ -209,6 +212,7 @@ impl Settings {
             vaults: list("vaults").into_iter().map(PathBuf::from).collect(),
             collapsed: list("collapsed"),
             memories_asked: f.get("memories_offer") == Some("asked"),
+            colored_headings: f.flag("colored_headings", false),
             zen_dim: f.flag("zen_dim", false),
         }
     }
@@ -238,6 +242,7 @@ impl Settings {
         f.set("show_peek", self.show_peek);
         f.set("edit_mode", if self.live_mode { "live" } else { "source" });
         f.set("show_breadcrumbs", self.show_breadcrumbs);
+        f.set("colored_headings", self.colored_headings);
         f.set("zen_dim", self.zen_dim);
         f.set("daily_notes", self.daily_notes);
         f.set("super_todos", self.super_todos);
