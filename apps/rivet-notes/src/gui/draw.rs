@@ -192,6 +192,8 @@ impl NotesApp {
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(col).layout(egui::Layout::top_down(egui::Align::Min)));
             if self.vault.is_none() {
                 self.welcome(&mut child);
+            } else if self.graph_open && !zen {
+                self.graph_page(&mut ui.new_child(egui::UiBuilder::new().max_rect(r).layout(egui::Layout::top_down(egui::Align::Min))));
             } else if self.todo_page && self.s.super_todos {
                 self.todos_page(&mut child);
             } else if self.comparing.is_some() {

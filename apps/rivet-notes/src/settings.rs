@@ -82,6 +82,15 @@ pub struct Settings {
     pub collapsed: Vec<String>,
     /// Notes asked once whether to add Riveting's memory folder as a vault.
     pub memories_asked: bool,
+    /// The Graph view: tags as nodes, notes without links, templates and daily notes shown.
+    pub graph_tags: bool,
+    pub graph_orphans: bool,
+    pub graph_templates: bool,
+    pub graph_daily: bool,
+    /// Nodes tinted by their top folder.
+    pub graph_folder_colors: bool,
+    /// How many links away the open note's graph reaches (1 or 2).
+    pub graph_depth: usize,
     /// Headings in the theme's colors, a color for each level.
     pub colored_headings: bool,
     /// Zen mode dims every paragraph but the one being written.
@@ -141,6 +150,12 @@ pub fn portable() -> burrow_bubble_client::settings::Portable {
             "ai_tools",
             "ai_tools_ask",
             "ai_tools_off",
+            "graph_tags",
+            "graph_orphans",
+            "graph_templates",
+            "graph_daily",
+            "graph_folder_colors",
+            "graph_depth",
         ],
     }
 }
@@ -212,6 +227,12 @@ impl Settings {
             vaults: list("vaults").into_iter().map(PathBuf::from).collect(),
             collapsed: list("collapsed"),
             memories_asked: f.get("memories_offer") == Some("asked"),
+            graph_tags: f.flag("graph_tags", false),
+            graph_orphans: f.flag("graph_orphans", true),
+            graph_templates: f.flag("graph_templates", false),
+            graph_daily: f.flag("graph_daily", true),
+            graph_folder_colors: f.flag("graph_folder_colors", false),
+            graph_depth: f.value("graph_depth", 1usize).clamp(1, 2),
             colored_headings: f.flag("colored_headings", false),
             zen_dim: f.flag("zen_dim", false),
         }
@@ -257,6 +278,12 @@ impl Settings {
         f.set("vaults", join(self.vaults.iter().map(|p| p.to_string_lossy().into_owned()).collect()));
         f.set("collapsed", join(self.collapsed.clone()));
         f.set("memories_offer", if self.memories_asked { "asked" } else { "" });
+        f.set("graph_tags", self.graph_tags);
+        f.set("graph_orphans", self.graph_orphans);
+        f.set("graph_templates", self.graph_templates);
+        f.set("graph_daily", self.graph_daily);
+        f.set("graph_folder_colors", self.graph_folder_colors);
+        f.set("graph_depth", self.graph_depth);
         if let Err(e) = f.save(PROGRAM) {
             eprintln!("{PROGRAM}: couldn't save the settings: {e}");
         }

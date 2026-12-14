@@ -5,6 +5,7 @@ mod blocks;
 mod cloud;
 mod conflicts;
 mod folds;
+mod graph;
 mod gui;
 mod layout;
 mod links;

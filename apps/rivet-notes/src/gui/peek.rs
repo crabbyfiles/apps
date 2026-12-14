@@ -124,6 +124,9 @@ impl NotesApp {
                     }
                 });
             }
+            // ---- the open note and its neighbors
+            self.graph_card(ui);
+            let Some(d) = self.doc.as_ref() else { return };
             // ---- the file
             card(ui, "File", |ui| {
                 let name = d.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -277,7 +280,7 @@ impl NotesApp {
 }
 
 /// A rounded section with a small heading.
-fn card(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
+pub(super) fn card(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
     let v = ui.visuals().clone();
     egui::Frame::NONE.fill(v.extreme_bg_color).corner_radius(r_md()).inner_margin(egui::Margin::symmetric(12, 10)).show(ui, |ui| {
         ui.set_width(ui.available_width());

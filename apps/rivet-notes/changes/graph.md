@@ -1,0 +1,4 @@
+- A graph of your vault: Ctrl+G (or View → Graph) shows every note as a dot and every link as a line. Point at a note to light it and its neighbors, click to open it, or Ctrl+click to open it and keep the graph. Drag to pan, scroll or pinch to zoom, and drag a dot to move it.
+- The graph's bar switches between the whole vault and the open note with the notes 1 or 2 links away, finds a note by name, and chooses what it shows: tags as nodes, notes without links, templates, daily notes, and colors by folder.
+- Peek has a Graph card with the open note and its neighbors, and a button that opens it full size.
+- The graph keeps up as you write: new, renamed, linked and deleted notes move only their own dots.

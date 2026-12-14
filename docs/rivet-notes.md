@@ -63,6 +63,39 @@ links to `.md` files count too. A link finds its note by path, file name or titl
 - **Renaming** a note (its title, or Rename) changes the `[[links]]` to it in every note, keeping
   their `|shown text` and `#heading`.
 
+## Graph
+
+Ctrl+G (or View → Graph, or Graph in Quick Actions) shows the vault as a graph in place of the
+note: a dot for each note and a line between two notes when either links to the other, however often. A link to a heading or a block counts toward its note; a link to a note that
+isn't there yet draws nothing. A note's dot grows a little with its links. Esc, the close button
+or Ctrl+G again goes back to the note.
+
+- **Moving around**: drag the background to pan, the wheel or a pinch to zoom, and drag a dot to
+  move it (the others make room). Until you pan or zoom, the graph keeps itself framed as it
+  settles; a double-click on the background frames it again.
+- **Pointing** at a dot lights it, its lines and its neighbors, fades the rest, and names it.
+  Zoomed in far enough, every dot is named.
+- **Clicking** a dot opens its note. Ctrl+click opens it behind the graph: it becomes the open
+  note (marked with a ring, as a selected bullet's node is), Peek shows it, and the graph stays.
+  Clicking a tag shows its notes in the sidebar.
+- **Vault or This Note**: the bar over the graph switches between the whole vault and the open
+  note with the notes 1 link away, or 2 links away.
+- **Find a note in the graph** lights the dots whose names have what you type.
+- **What the graph shows** (the funnel button): Tags as Nodes (off at first; each tag is a square
+  linked to its notes), Notes Without Links (on), Templates (off: the templates folder is left
+  out), Daily Notes (on) and Color by Folder (off; each top folder takes a color from the
+  desktop's palette in turn: the accent, its secondary and tertiary colors, then the accent's hue
+  turned). These are kept, and follow you with settings sync.
+
+Peek's **Graph** card shows the open note and its neighbors, 1 or 2 links away, drawn the same way, beside the note's backlinks and links. Pointing and clicking work as in the full graph, and its button opens the full graph.
+
+The graph follows the vault as it changes: a note added, renamed, linked or deleted moves only its
+own dot and lines (a new note starts beside the notes it links to; a renamed one keeps its
+place), and the rest moves just enough for its neighbors to make room. The layout is a
+force-directed simulation (links pull, dots push apart, Barnes-Hut so each step is about n log n)
+run a step at a time, at most 4 ms of each frame; a vault of 2,000 notes settles in about 200
+steps (`cargo test -p rivet-notes graph` prints the timings).
+
 ## Journal blocks
 
 Most editors make you pick: long-form pages, or an outliner where everything is a bullet. Notes
@@ -332,7 +365,8 @@ keys, Page Up/Down, Space, Home and End scroll. Esc or Ctrl+Space closes it.
 The right-sidebar button at the far right of the toolbar (or F11, or View → Peek) opens Peek, a panel on the
 right about the open note: how it's shown (full width or a centered column, and whether the
 properties sit above the text), the file (name, folder, size, words, characters, lines, reading
-time), its dates (edited, created, saved) and its properties. A width chosen in Peek is that note's
+time), its dates (edited, created, saved) and its properties. Its Graph card shows the open note
+and its neighbors (see Graph). A width chosen in Peek is that note's
 own (it follows the note when it's renamed or moved; its Reset button drops it). Preferences →
 Appearance → Default note width sets it for every other note.
 
@@ -388,6 +422,7 @@ sample shows the editor's fonts as you choose.
 | Ctrl+N / Shift+Ctrl+N | New note / new folder (in the current folder) |
 | Ctrl+S | Save now |
 | Ctrl+Space | Reading view (Esc closes it) |
+| Ctrl+G | Graph of the vault (Esc closes it) |
 | F11 | Peek |
 | F12 | Zen mode: only the note, full screen (F12 or Esc leaves it) |
 | Ctrl+F | Search |
