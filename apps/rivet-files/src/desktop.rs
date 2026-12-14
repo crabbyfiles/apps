@@ -294,6 +294,7 @@ mod tests {
 
     #[test]
     fn user_command_link_points_at_this_build() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!("rivet-bin-{}", std::process::id()));
         // SAFETY: only this test reads XDG_BIN_HOME.
         unsafe { std::env::set_var("XDG_BIN_HOME", &dir) };
