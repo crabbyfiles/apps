@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.7.0
+
+Templates for the notes you write every week, and a graph for the ones you forgot you wrote. Plus Zen mode, links to any block, and fixes so what you type stays where you typed it.
+
+### New
+
+- **Templates.** Notes in the vault's `Templates` folder are templates (the folder can be changed on the Modules page of Preferences). New Note from Template (Ctrl+Alt+N) makes a note from one in the current folder, and Insert Template (Shift+Ctrl+I) puts one into the open note at the caret. Both list the templates in the quick panel.
+- **Daily notes can use a template**, chosen on the Modules page of Preferences.
+- Templates fill in `{{date}}`, `{{time}}`, `{{title}}` and `{{date:FORMAT}}` the way Obsidian's Templates plugin does, so a vault's templates work in both apps. `{{cursor}}` marks where the caret goes, and `{{NAME}}` or `{{prop:NAME}}` puts in any property of the note.
+- Templates stay out of search, the tags list and the Todos page, and their folder has its own icon in the sidebar.
+- **A graph of your vault.** Ctrl+G, View → Graph or the Graph button in the toolbar's top right, beside Peek, shows every note as a dot and every link as a line. Point at a note to light it and its neighbors, click to open it, or Ctrl+click to open it and keep the graph. Drag to pan, scroll or pinch to zoom, and drag a dot to move it.
+- The graph's bar switches between the whole vault and the open note with the notes 1 or 2 links away, finds a note by name, and chooses what it shows: tags as nodes, notes without links, templates, daily notes, and colors by folder.
+- Peek has a Graph card with the open note and its neighbors, and a button that opens it full size.
+- The graph keeps up as you write: new, renamed, linked and deleted notes move only their own dots.
+- **Links to any block.** Right-click a paragraph, quote, code block or table for Copy Block Link, or a heading for Copy Heading Link. IDs go where Obsidian puts them, and live mode and the reading view hide them.
+- Typing `[[Note#` lists that note's headings, and `[[Note#^` (or some of a block's words) lists its bullets, paragraphs, quotes, code blocks and tables, matched the way Quick Open matches. Picking a block with no ID gives it one in its note and links it.
+- Shift+Ctrl+L copies a link to the block at the caret. The right-click menu and the Keyboard page show the key.
+- Pointing at a link to a block or heading shows where it is and its first lines. A link whose block is gone is drawn faintly with a dotted line under it.
+- Renaming a heading takes the links to it along, across the vault, and says how many changed. Undo puts the heading and the links back.
+- **Zen mode** (F12, or View → Zen Mode): only the note, full screen, its text in a centered column. The sidebar, Peek, the toolbar, the status bar, the breadcrumbs and the properties step aside, and everything else still works, Quick Open and Quick Actions included. F12 or Esc leaves it (Esc zooms out first), and so does the Leave Zen Mode button on the bar that comes down from the top edge.
+- Preferences → Editor → Zen mode can dim all but the paragraph you're writing. It's off until you turn it on.
+- **Colored headings** (Preferences → Appearance → Headings, off by default): each heading level gets its own color from your theme, the accent for the top level and the palette's other colors below it. They follow the desktop's colors as they change, show in live mode and the reading view, and are always dark or light enough to read.
+- In live mode, a link with its own words (`[[Note|words]]`) shows just those words, not what it points to, and leaves no gap in front of them. Clicking it still opens the note.
+- Ctrl+[ and Ctrl+] (or the mouse's side buttons) go back and forward through the notes you've seen.
+- `rivet-notes` opens a note file given on the command line, in its vault.
+- **Journal blocks**, an alpha module, off by default: turn them on in Preferences → Modules. Any list becomes an outliner block between your paragraphs. Bullets indent, move, fold and zoom with an outliner's keys, carry bullet-journal signifiers (`- [>]` migrated, `- [<]` scheduled, `- [-]` cancelled, `- [o]` event), hold headings, quotes, pictures, code and tables, and get links of their own (`[[Note#^id]]`). Folds stay out of the note's file, and the Keyboard page in Preferences lists the keys.
+
+### Changed
+
+- Properties read as plain text until you point at them: a value's box shows when you hover or click it, and "+" for another tag or item appears on the row you're pointing at. Each property sits on one line, in the note and in Peek alike, and Peek stacks a row only when it's too narrow. A value too long for its row ends in "…" and shows in full when you point at it.
+- Peek's Properties card edits a note's properties with the same editor as the Properties block above the note: typed rows, tag chips, dates with a calendar, adding, renaming and removing.
+- The reading view (Ctrl+Space) is a proper window now: a title bar with the note's name and a close button, rounded corners and a shadow, and the page in a readable column. The note beside it stays editable.
+- The reading view's button moved from the window's toolbar to the right end of the note's breadcrumb line (or beside the title when breadcrumbs are off), so it sits with the note it shows.
+- The sidebar and Peek buttons in the toolbar no longer stay highlighted while their panel is open. They look and behave like the other toolbar buttons.
+- The sidebar's Folders and Tags tabs are icons now: a folder and a tag, with their names and Ctrl+T in the tooltip.
+- The slash menu and link suggestions stay inside the note's page: under the line when there's room, over it otherwise, and on the roomier side with a list that scrolls when neither fits. They no longer cover the toolbar or the menu bar in a small window.
+- The slash menu, link suggestions and quick panels name their keys the same way: "Up/Down choose · Enter add · Esc close".
+- A vault with no notes says so, with a New Note button, instead of asking you to pick a note on the left. With the sidebar hidden, the empty page points to Ctrl+P.
+- The template pickers say where templates come from when the vault has none, instead of showing an empty list.
+- Peek's Show properties is a checkbox, a folder with nothing in it has no triangle, and the live and source button stays off until a vault is open, like the buttons beside it.
+
+### Fixed
+
+- Undo after opening another note no longer brings back the last note's text.
+- A note changed by another program, an AI tool or sync while you type is no longer saved over: both changes are merged, or your version is kept as a conflict copy beside it.
+- A note that couldn't be saved stays open with what you typed, instead of being dropped when you open another note, switch vaults or move it to the Trash. Closing the window stops once to say so; close it again to quit without saving.
+- Saving a note writes its properties back as they were, comments and quotes included, and rewrites only the properties you changed. Lists written without indenting, list items with commas and `[[links]]` in properties read correctly.
+- Sync sends a note saved while it was uploading, and no longer writes over a change made while a note downloads.
+- Sync stops with an error when a folder can't be read, instead of deleting its files on the server.
+- One file the server refuses no longer stops the rest of the vault from syncing.
+- A note titled with a leading dot is no longer hidden from Notes and sync.
+- A property's text box keeps its text clear of its outline while you type in it.
+- With Preferences or the reading view open over a note, the note no longer reacts to the pointer underneath: no line handle, fold arrow, node ring, hover card or hand cursor shows through, and a click there can't tick a box or select a bullet. The format bar, link and slash suggestions and a todo's panel wait until the window closes.
+
 ## 0.6.0
 
 Notes in a vault synced with Burrow Bubble share by link now, and AI assistants ask before they scribble in your vault.

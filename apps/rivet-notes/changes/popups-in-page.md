@@ -1,2 +1,0 @@
-- The slash menu and link suggestions stay inside the note's page: under the line when there's room, over it otherwise, and on the roomier side with a list that scrolls when neither fits. They no longer cover the toolbar or the menu bar in a small window.
-- The slash menu, link suggestions and quick panels name their keys the same way: "Up/Down choose · Enter add · Esc close".

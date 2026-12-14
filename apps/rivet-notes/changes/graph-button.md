@@ -1,1 +1,0 @@
-- A Graph button in the toolbar's top right, beside Peek, opens and closes the graph (Ctrl+G still works).

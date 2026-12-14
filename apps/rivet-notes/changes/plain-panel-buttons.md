@@ -1,1 +1,0 @@
-- The sidebar and Peek buttons in the toolbar no longer stay highlighted while their panel is open. They look and behave like the other toolbar buttons.

@@ -290,6 +290,10 @@ impl NotesApp {
         if let Ok(t) = std::env::var("RIVET_NOTES_DAILY_TEMPLATE") {
             s.daily_template = t;
         }
+        // Test hook: RIVET_NOTES_JOURNAL turns the journal blocks module on.
+        if std::env::var_os("RIVET_NOTES_JOURNAL").is_some() {
+            s.journal_blocks = true;
+        }
         // Test hook: RIVET_NOTES_TODOS turns super todos on (=page also opens the Todos page).
         if std::env::var_os("RIVET_NOTES_TODOS").is_some() {
             s.super_todos = true;

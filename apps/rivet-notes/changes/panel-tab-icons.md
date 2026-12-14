@@ -1,1 +1,0 @@
-- The sidebar's Folders and Tags tabs are icons now: a folder and a tag, with their names and Ctrl+T in the tooltip.

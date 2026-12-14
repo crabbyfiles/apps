@@ -1,1 +1,0 @@
-- Colored headings (Preferences → Appearance → Headings, off by default): each heading level gets its own color from your theme, the accent for the top level and the palette's other colors below it. They follow the desktop's colors as they change, show in live mode and the reading view, and are always dark or light enough to read.
