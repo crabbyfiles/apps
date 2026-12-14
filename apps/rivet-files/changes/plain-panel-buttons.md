@@ -1,1 +1,0 @@
-- The Peek button in the status bar no longer stays highlighted while Peek is open, so it looks like the buttons beside it.

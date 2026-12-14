@@ -1,1 +1,0 @@
-- Bulk rename never replaces another file. A new name that differs from an existing file's only in upper and lower case is flagged, and undoing or redoing a bulk rename stops when an old name is taken again. When only some items could be renamed, those can be undone.

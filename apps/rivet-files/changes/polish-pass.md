@@ -1,6 +1,0 @@
-- In the Retro style, the Preferences pages' headings show their names again instead of empty boxes.
-- The Modules page's descriptions wrap before their switches instead of running under them in a narrow window.
-- Bulk Rename's list of methods fits "Uppercase / Lowercase", and its Rename button is the accent color like every other dialog's main button.
-- A folder that can't be opened says so in the same place and size as an empty folder.
-- The status bar says "2 items selected" when only files are selected; "other" is kept for when folders are selected too. Copying and moving show which item they're on ("3 of 7").
-- The right-click menus show the keys for Cut, Copy, Paste, Select All, Create New Folder, Move to Trash and Delete Permanently, as the menu bar does.
