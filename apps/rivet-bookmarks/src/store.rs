@@ -63,6 +63,8 @@ pub struct Settings {
     pub show_menubar: bool,
     /// What AI assistants may use, on the AI Tools page (docs/app-tools.md).
     pub ai: rivet_tools::Switches,
+    /// Each action's keys, the person's changes kept as `keys.ID=` lines.
+    pub keys: rivet_look::keys::Keymap,
 }
 
 impl Default for Settings {
@@ -82,6 +84,7 @@ impl Default for Settings {
             sync: false,
             show_menubar: rivet_menu::bar::default_for("rivet-bookmarks"),
             ai: rivet_tools::Switches::default(),
+            keys: rivet_look::keys::Keymap::new(crate::keys::ALL),
         }
     }
 }
@@ -107,6 +110,7 @@ impl Settings {
             sync: yes("sync", d.sync),
             show_menubar: rivet_menu::bar::shown(f.get(rivet_menu::bar::KEY), "rivet-bookmarks"),
             ai: rivet_tools::Switches::from_file(&f),
+            keys: rivet_look::keys::Keymap::load(crate::keys::ALL, &f),
         }
     }
 
@@ -160,6 +164,7 @@ impl Settings {
         let mut f = rivet_xdg::settings::Settings::read(&settings_path());
         f.update(&self.text());
         self.ai.store(&mut f);
+        self.keys.store(&mut f);
         if !self.sync {
             f.remove("sync");
         }

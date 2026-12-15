@@ -1,0 +1,4 @@
+- **Your own keys.** Preferences' Keyboard page lists every action with its keys, and any of them can be changed: click a row and press the new keys. Reset puts one back, Reset All puts them all back, and the menus and tooltips show the keys you chose.
+- **Ctrl+W closes the window and Ctrl+Q quits**, as in the other apps. Bookmarks had neither.
+- **Quick Actions** (Ctrl+Shift+P) runs any action by its name, and F1 or Ctrl+? opens the Keyboard page.
+- Keys no longer fire with an extra Shift or Alt held, so Ctrl+Shift+P no longer opens Find a Bookmark, and letters follow your keyboard layout.

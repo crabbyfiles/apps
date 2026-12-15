@@ -159,20 +159,6 @@ impl Page {
     }
 }
 
-/// The keys, for the Keyboard page.
-const KEYS: [(&str, &str); 10] = [
-    ("Open the selected bookmark", "Enter"),
-    ("Move between bookmarks", "Arrow keys"),
-    ("New link", "Ctrl+N"),
-    ("Edit the selected link", "F2"),
-    ("Remove the selected link", "Delete"),
-    ("Search", "Ctrl+F"),
-    ("Clear the search", "Esc"),
-    ("Quick Open: go to a bookmark", "Ctrl+P"),
-    ("Show or hide the menu bar", "Ctrl+M"),
-    ("Preferences", "Ctrl+,"),
-];
-
 impl BookmarksApp {
     /// Preferences, laid out like the other apps': a sidebar of pages on the left, the page's
     /// settings on cards on the right.
@@ -219,7 +205,11 @@ impl BookmarksApp {
                     self.save_settings();
                 }
             }
-            Page::Keyboard => card(ui, "Keys", |ui| prefs::keys(ui, "bookmarks-keys", &KEYS)),
+            Page::Keyboard => {
+                if rivet_look::keys::page(ui, "bookmarks-keys", &mut self.s.keys, crate::keys::FIXED) {
+                    self.save_settings();
+                }
+            }
             Page::About => prefs::about(ui, self.app_icon.as_ref(), "Rivet Bookmarks", env!("CARGO_PKG_VERSION"), "Bookmarks in groups in a plain file, and a start page drawn from them."),
         }
     }
