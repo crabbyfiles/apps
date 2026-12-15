@@ -1,0 +1,1 @@
+- With super todos off, Ctrl+Shift+T no longer switches folders and tags; that's Ctrl+T.

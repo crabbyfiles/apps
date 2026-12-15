@@ -537,7 +537,7 @@ impl ViewApp {
         if self.ask.is_some() || rivet_look::crash::showing(ctx, &crate::CRASH) || self.chooser.busy() {
             return;
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Comma)) {
+        if ctx.input_mut(|i| rivet_look::shortcut::take(i, Modifiers::COMMAND, Key::Comma)) {
             self.open_prefs(Page::Appearance);
         }
         if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::M)) {
@@ -550,10 +550,12 @@ impl ViewApp {
         if ctx.memory(|m| m.focused().is_some()) {
             return;
         }
-        let key = |k: Key| ctx.input_mut(|i| i.consume_key(Modifiers::NONE, k));
-        let shift = |k: Key| ctx.input_mut(|i| i.consume_key(Modifiers::SHIFT, k));
-        let cmd_shift = |k: Key| ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND | Modifiers::SHIFT, k));
-        let cmd = |k: Key| ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, k));
+        // Exactly these modifiers: a plain R check would take Shift+R too.
+        let take = |m: Modifiers, k: Key| ctx.input_mut(|i| rivet_look::shortcut::take(i, m, k));
+        let key = |k: Key| take(Modifiers::NONE, k);
+        let shift = |k: Key| take(Modifiers::SHIFT, k);
+        let cmd_shift = |k: Key| take(Modifiers::COMMAND | Modifiers::SHIFT, k);
+        let cmd = |k: Key| take(Modifiers::COMMAND, k);
         if let Some(sl) = &mut self.slideshow {
             if key(Key::Escape) || key(Key::F5) {
                 self.stop_slideshow(ctx);

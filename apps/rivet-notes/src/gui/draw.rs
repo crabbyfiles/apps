@@ -2720,6 +2720,8 @@ mod tests {
         fullscreen: Option<bool>,
         /// The pointer's shape after the last pass.
         cursor: egui::CursorIcon,
+        /// The window asked to close.
+        closed: bool,
     }
 
     impl Editor {
@@ -2731,7 +2733,7 @@ mod tests {
             let cc = eframe::CreationContext::_new_kittest(ctx.clone());
             let mut app = crate::gui::NotesApp::new(&cc, Some(dir.clone()), Some(dir.join("shot.png")));
             app.open_note(&dir.join("note.md"));
-            let mut e = Editor { app, ctx, frame: eframe::Frame::_new_kittest(), time: 0.0, copied: Vec::new(), paste_asked: false, screen: egui::vec2(1100.0, 700.0), mods: egui::Modifiers::NONE, fullscreen: None, cursor: egui::CursorIcon::Default };
+            let mut e = Editor { app, ctx, frame: eframe::Frame::_new_kittest(), time: 0.0, copied: Vec::new(), paste_asked: false, screen: egui::vec2(1100.0, 700.0), mods: egui::Modifiers::NONE, fullscreen: None, cursor: egui::CursorIcon::Default, closed: false };
             e.settle();
             e
         }
@@ -2761,6 +2763,7 @@ mod tests {
                 if let egui::ViewportCommand::Fullscreen(f) = c {
                     self.fullscreen = Some(*f);
                 }
+                self.closed |= matches!(c, egui::ViewportCommand::Close);
             }
         }
 
@@ -2829,6 +2832,31 @@ mod tests {
     fn key(e: &mut Editor, key: egui::Key, modifiers: egui::Modifiers) {
         e.pass(vec![egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers }]);
         e.settle();
+    }
+
+    #[test]
+    fn ctrl_q_closes_the_window() {
+        let mut e = Editor::new("quit", "Some words\n");
+        // The screenshot closes the window once it's taken.
+        e.app.shot = None;
+        e.select(2, 2);
+        e.closed = false;
+        key(&mut e, egui::Key::Q, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+        assert!(!e.closed, "Ctrl+Shift+Q in the note is the quote key");
+        assert_eq!(e.text(), "> Some words\n");
+        key(&mut e, egui::Key::Q, egui::Modifiers::COMMAND);
+        assert!(e.closed);
+    }
+
+    #[test]
+    fn ctrl_shift_t_is_never_ctrl_t() {
+        let mut e = Editor::new("todo-key", "Some words\n");
+        e.app.s.super_todos = false;
+        let before = (e.app.s.layout.clone(), e.app.s.collapsed.clone());
+        key(&mut e, egui::Key::T, egui::Modifiers::COMMAND | egui::Modifiers::SHIFT);
+        assert_eq!((e.app.s.layout.clone(), e.app.s.collapsed.clone()), before, "with super todos off, Ctrl+Shift+T does nothing");
+        key(&mut e, egui::Key::T, egui::Modifiers::COMMAND);
+        assert_ne!((e.app.s.layout.clone(), e.app.s.collapsed.clone()), before, "Ctrl+T switches");
     }
 
     fn type_text(e: &mut Editor, t: &str) {

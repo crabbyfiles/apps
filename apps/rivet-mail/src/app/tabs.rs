@@ -540,18 +540,23 @@ impl MailApp {
     }
 }
 
-/// `mods`+one of `keys`, exactly those modifiers, by the key or its place on the keyboard.
+/// `mods`+one of `keys`, exactly those modifiers.
 fn take(ctx: &egui::Context, mods: Modifiers, keys: &[Key]) -> bool {
     ctx.input_mut(|i| {
-        let at = i.events.iter().position(|e| match e {
-            egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => {
-                let m = Modifiers { command: false, mac_cmd: false, ..*modifiers };
-                m == mods && (keys.contains(key) || physical_key.is_some_and(|p| keys.contains(&p)))
-            }
-            _ => false,
-        });
+        let at = i.events.iter().position(|e| is(e, mods, keys));
         at.map(|k| i.events.remove(k)).is_some()
     })
+}
+
+/// Whether `e` presses `mods`+one of `keys`. A key that types a Latin letter is that letter
+/// wherever it sits, so on AZERTY Ctrl+Z (where QWERTY has W) stays Undo and never closes the
+/// tab. Any other key is also matched by its place on the keyboard, for layouts without
+/// Latin letters.
+fn is(e: &egui::Event, mods: Modifiers, keys: &[Key]) -> bool {
+    let egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } = e else { return false };
+    let m = Modifiers { command: false, mac_cmd: false, ..*modifiers };
+    let letter = matches!(key.name().as_bytes(), [b'A'..=b'Z']);
+    m == mods && (keys.contains(key) || (!letter && physical_key.is_some_and(|p| keys.contains(&p))))
 }
 
 #[cfg(test)]
@@ -567,6 +572,18 @@ mod tests {
     fn shown(app: &mut MailApp) -> Vec<Option<u64>> {
         let a = app.active;
         (0..app.splits()).map(|i| app.with_pane(a, i, |x| x.open.as_ref().map(|o| o.key))).collect()
+    }
+
+    #[test]
+    fn a_typed_letter_is_never_taken_by_its_place() {
+        let press = |key, physical, modifiers| egui::Event::Key { key, physical_key: Some(physical), pressed: true, repeat: false, modifiers };
+        let c = Modifiers::CTRL;
+        // AZERTY: Z sits where QWERTY has W, and W where it has Z.
+        assert!(!is(&press(Key::Z, Key::W, c), c, &[Key::W]), "Ctrl+Z is Undo, not Close Tab");
+        assert!(is(&press(Key::W, Key::Z, c), c, &[Key::W]));
+        // A key that isn't a Latin letter still goes by its place.
+        assert!(is(&press(Key::Quote, Key::Num1, c), c, &[Key::Num1]));
+        assert!(!is(&press(Key::W, Key::W, c | Modifiers::SHIFT), c, &[Key::W]), "exactly those modifiers");
     }
 
     #[test]
