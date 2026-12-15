@@ -411,6 +411,7 @@ impl eframe::App for FtpApp {
             self.drops = true;
             rivet_kit::wldrop::start_for(frame, &ctx);
         }
+        self.look.set_fonts(&ctx, "", "", "");
         self.look.set_style(self.s.look.style);
         self.look.frame(&ctx, &self.s.look.choice(), self.shot.is_none());
         rivet_look::crash::show_unseen(&ctx, &crate::CRASH);

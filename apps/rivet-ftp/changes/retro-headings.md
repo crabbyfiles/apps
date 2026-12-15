@@ -1,0 +1,1 @@
+- Preferences' headings in the Retro style show their letters again, where they showed boxes.
