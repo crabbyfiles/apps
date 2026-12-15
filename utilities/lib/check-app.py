@@ -127,7 +127,7 @@ Codex Grok OpenCode OpenRouter DeepSeek Hermes GitHub Retro Modern Ctrl Shift Al
 Preferences Integrations Appearance Keyboard General About F2 F9 F10 F11 MCP OAuth Whisper API AI URL USB SSH Rivets Rivet's I Monday Sunday January OK""".split())
 
 UI_LABEL = r"(?:\.label\(|\.checkbox\([^,()]*,|\bhint\(\s*ui\s*,|\.on_hover_text\(|\.hint_text\(|\bempty\(\s*ui\s*,|\bnote\(\s*ui\s*,|\.about\(|\bcard\(\s*ui\s*,|\bheading\(\s*ui\s*,|\bswitch\([^,()]*,[^,()]*,[^,()]*,|egui::Label::new\(|RichText::new\()"
-UI_BUTTON = r"(?:\.button\(|Button::new\(|\.selectable_label\([^,()]*,|\.selectable_value\([^,()]*,[^,()]*,|\bm\.item\(|\bm\.check\(|\bm\.radio\(|\bm\.menu\(|\.menu_button\(|Tab::new\(|\.small_button\()"
+UI_BUTTON = r"(?:\.button\(|Button::new\(|\.selectable_label\([^,()]*,|\.selectable_value\([^,()]*,[^,()]*,|\bm\.item\(|\bm\.check\(|\bm\.radio\(|\bm\.menu\(|\.menu_button\(|Tab::new\(|\.small_button\(|\bAction::new\(\s*\x22[^\x22]*\x22,|\.titled\()"
 STR = r'\s*(?:&?format!\()?\s*"((?:[^"\\]|\\.)*)"'
 LABEL_RE = re.compile(UI_LABEL + STR)
 BUTTON_RE = re.compile(UI_BUTTON + STR)

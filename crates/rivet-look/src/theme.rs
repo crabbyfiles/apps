@@ -109,6 +109,7 @@ pub fn apply(ctx: &egui::Context, look: &Look) {
 
 /// `apply`, with Retro's strength given instead of read from the desktop's look file.
 fn apply_at(ctx: &egui::Context, look: &Look, strength: crate::style::Strength) {
+    crate::keys::quit_exactly(ctx);
     ctx.set_theme(match (look.palette, look.mode) {
         (Some(p), _) => {
             if p.is_dark() {

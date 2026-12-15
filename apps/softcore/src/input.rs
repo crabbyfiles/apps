@@ -91,7 +91,7 @@ impl State {
             return Some(None);
         }
         if let Some((hold, action)) = found {
-            // One window of this app: Ctrl+Tab is the app's, and nothing is drawn.
+            // One window of this app: Alt+` is the app's, and nothing is drawn.
             if matches!(action, Action::SwitchWindows { app: true, .. }) && crate::switcher::targets(self, true).len() < 2 {
                 return None;
             }
@@ -387,11 +387,16 @@ mod tests {
         assert_eq!(find(false, (true, false, false, true), Keysym::_3), Some(Action::MoveToWorkspace { to: crate::config::WorkspaceRef::Index(2), column: true }));
         assert_eq!(find(false, (false, false, false, true), Keysym::bracketleft), Some(Action::ConsumeOrExpel(crate::layout::Dir::Left)));
         // Super+Tab is Super, not Mod, so a window of another desktop keeps its own switcher
-        // unless that desktop was asked for its bindings. Ctrl+Tab does not need Super.
+        // unless that desktop was asked for its bindings. Alt+` does not need Super, and Ctrl+Tab
+        // is left to the apps.
         assert_eq!(find(false, (false, false, false, true), Keysym::Tab), Some(Action::SwitchWindows { back: false, app: false }));
         assert_eq!(find(false, (false, true, false, true), Keysym::Tab), Some(Action::SwitchWindows { back: true, app: false }));
-        assert_eq!(find(false, (true, false, false, false), Keysym::Tab), Some(Action::SwitchWindows { back: false, app: true }));
-        assert_eq!(find(false, (true, true, false, false), Keysym::Tab), Some(Action::SwitchWindows { back: true, app: true }));
+        assert_eq!(find(false, (false, false, true, false), Keysym::grave), Some(Action::SwitchWindows { back: false, app: true }));
+        assert_eq!(find(false, (false, true, true, false), Keysym::grave), Some(Action::SwitchWindows { back: true, app: true }));
+        assert_eq!(find(false, (true, false, false, false), Keysym::Tab), None);
+        assert_eq!(find(false, (true, true, false, false), Keysym::Tab), None);
+        // In a window of another desktop Mod is Alt, and the scratchpad's Mod+` comes first.
+        assert_eq!(find(true, (false, false, true, false), Keysym::grave), Some(Action::ToggleScratchpad(None)));
         assert_eq!(find(true, (false, false, true, false), Keysym::Tab), None);
         assert_eq!(find(true, (false, false, false, true), Keysym::Tab), Some(Action::SwitchWindows { back: false, app: false }));
     }

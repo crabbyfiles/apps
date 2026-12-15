@@ -2,7 +2,7 @@
 //!
 //! Super+Tab (and Super+Shift+Tab the other way) walks the windows on the workspace in view,
 //! most recently focused first. The selection moves while the modifier stays down, and letting
-//! it go switches to the window the selection landed on. Ctrl+Tab does the same for the windows
+//! it go switches to the window the selection landed on. Alt+` does the same for the windows
 //! of the focused app only, and does nothing when that app has one window, so the app keeps
 //! the key. A window given every key keeps both, the same as every other binding.
 
@@ -110,7 +110,7 @@ fn card(state: &State, id: WinId) -> Card {
 }
 
 /// A press of the binding. The first one opens it, already on the next window; another moves
-/// the selection. An app with one window is left alone, so its own Ctrl+Tab still works.
+/// the selection. An app with one window is left alone, so its own Alt+` still works.
 pub fn press(state: &mut State, back: bool, app: bool) {
     if state.lock.locked {
         let _ = state.switcher_hold.take();

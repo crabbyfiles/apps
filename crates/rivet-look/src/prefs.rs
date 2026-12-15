@@ -506,7 +506,12 @@ pub fn grid(ui: &mut egui::Ui, id: &str, body: impl FnOnce(&mut egui::Ui)) {
     egui::Grid::new(id).num_columns(2).spacing([24.0, 14.0]).min_col_width(120.0).show(ui, body);
 }
 
-/// The Keyboard page's rows: what each key does, and the key.
+/// The Keyboard page of an app whose keys are declared as actions ([crate::keys]): every action
+/// with its keys, changed, added to and reset by the person.
+pub use crate::keys::page as keymap_page;
+
+/// The Keyboard page's rows: what each key does, and the key. For the apps whose keys aren't
+/// declared as actions yet; [keymap_page] replaces it.
 pub fn keys(ui: &mut egui::Ui, id: &str, keys: &[(&str, &str)]) {
     grid(ui, id, |ui| {
         for (what, k) in keys {

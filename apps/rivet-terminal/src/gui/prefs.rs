@@ -38,7 +38,7 @@ impl Page {
             Page::Terminal => "The terminal's colors, font and cursor",
             Page::Behavior => "What runs in a new tab, the scrollback, and closing",
             Page::Cloud => "Your Burrow, and what syncs with it",
-            Page::Keyboard => "Keys and what they do",
+            Page::Keyboard => "Click a row to change its keys",
             Page::About => "",
         }
     }
@@ -59,40 +59,6 @@ impl Page {
         Page::ALL.into_iter().find(|p| p.label().eq_ignore_ascii_case(s)).unwrap_or_default()
     }
 }
-
-/// The keys shown on the Keyboard page.
-pub(crate) const KEYS: &[(&str, &[(&str, &str)])] = &[
-    (
-        "Tabs and panes",
-        &[
-            ("New tab", "Ctrl+Shift+T"),
-            ("New pane beside this one", "Ctrl+Shift+Enter"),
-            ("New window", "Ctrl+Shift+N"),
-            ("Close the pane / the tab", "Ctrl+Shift+W / Ctrl+Shift+Q"),
-            ("Next / previous tab", "Ctrl+Shift+Right / Left"),
-            ("Move the tab", "Ctrl+Shift+. / Ctrl+Shift+,"),
-            ("Move the pane", "Ctrl+Alt+Shift+. / Ctrl+Alt+Shift+,"),
-            ("Next / previous pane", "Ctrl+Shift+] / Ctrl+Shift+["),
-            ("Next layout", "Ctrl+Shift+L"),
-            ("Zoom the pane", "Ctrl+Shift+Z"),
-        ],
-    ),
-    (
-        "Text",
-        &[
-            ("Copy / paste", "Ctrl+Shift+C / Ctrl+Shift+V"),
-            ("Select everything", "Ctrl+Shift+A"),
-            ("Find in the scrollback", "Ctrl+Shift+F"),
-            ("Clear the scrollback", "Ctrl+Shift+K"),
-            ("Scroll a line / a page", "Ctrl+Shift+Up / Shift+Page Up"),
-            ("To the top / the bottom", "Ctrl+Shift+Home / End"),
-            ("Open a link", "Ctrl+click"),
-            ("Select a word / a line", "Double / triple click"),
-            ("Bigger / smaller / usual size", "Ctrl+Shift+= / - / Backspace"),
-        ],
-    ),
-    ("Window", &[("All commands", "Ctrl+Shift+P"), ("Preferences", "Ctrl+,"), ("Menu bar", "Ctrl+Shift+M"), ("Full screen", "Ctrl+Shift+F11")]),
-];
 
 impl TermApp {
     pub(crate) fn prefs_window(&mut self, ctx: &egui::Context) {
@@ -221,9 +187,7 @@ impl TermApp {
                     }
                 }
                 Page::Keyboard => {
-                    for (title, rows) in KEYS {
-                        section(ui, title, &mut |ui| prefs::keys(ui, &format!("term-keys-{title}"), rows));
-                    }
+                    rivet_look::keys::page(ui, "term-keys", &mut self.s.keys, crate::keys::FIXED);
                     hint(ui, "Plain Ctrl+letters go to the programs in the terminal, so Terminal's own keys use Ctrl+Shift.");
                 }
                 Page::About => {

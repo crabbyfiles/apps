@@ -50,8 +50,8 @@ All of these are also in the menus, and in Help → Keyboard Shortcuts.
 | Ctrl+U / Ctrl+D | Upload / download the selection |
 | F2 | Rename |
 | Delete | Delete on the server (asks first) |
-| Ctrl+N | New folder |
-| Ctrl+Shift+N | New window |
+| Ctrl+Shift+N | New folder |
+| Ctrl+N | New window |
 | Ctrl+L | Type a path |
 | Ctrl+Shift+K / Ctrl+K | New connection / quick connect |
 | Ctrl+Shift+D | Disconnect |
@@ -60,7 +60,8 @@ All of these are also in the menus, and in Help → Keyboard Shortcuts.
 | Ctrl+, | Preferences |
 | F5 | Refresh |
 | Ctrl+T / Ctrl+W | New tab / close the tab |
-| Ctrl+Tab, Ctrl+PageDown / PageUp | Next / previous tab |
+| Ctrl+Tab, Ctrl+PgDn / PgUp | Next / previous tab |
+| F1, Ctrl+? | The Keyboard page, where any of these keys can be changed |
 
 ## Where things are kept
 

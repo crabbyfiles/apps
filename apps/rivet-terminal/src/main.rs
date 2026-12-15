@@ -2,6 +2,7 @@
 
 mod gui;
 mod instance;
+mod keys;
 mod settings;
 
 use std::path::PathBuf;
