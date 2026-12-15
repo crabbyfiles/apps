@@ -684,7 +684,7 @@ pub fn quick_actions(ctx: &egui::Context, panel: &mut crate::quick::QuickPanel, 
     }
     let rows: Vec<QuickRow> = ranked.iter().map(|(_, a)| QuickRow::Command { group: a.group.to_string(), label: a.label.to_string(), keys: map.shown(a), state: state(a) }).collect();
     let keys = legend(&[("Up/Down", "choose"), ("Enter", "run"), ("Esc", "close")]);
-    let text = QuickText { hint: "Run an action…", empty: "No actions match", legend: &keys, none: "" };
+    let text = QuickText { hint: "Type a command or option…", empty: "No matching commands", legend: &keys, none: "" };
     match panel.show(ctx, "rivet-quick-actions", &rows, &text, None)? {
         QuickEvent::Pick(i) => ranked.get(i).map(|(_, a)| Quick::Run(a.id)).or(Some(Quick::Close)),
         QuickEvent::Close => Some(Quick::Close),

@@ -51,7 +51,7 @@ pub const SUBTITLES_LATER: Action = Action::new("subtitles_later", "Subtitles La
 
 pub const QUEUE: Action = Action::new("queue", "Queue", VIEW, "Q").browse();
 pub const ON_TOP: Action = Action::new("on_top", "Keep on Top", VIEW, "T").browse();
-pub const FULL_SCREEN: Action = standard::FULL_SCREEN.keys("F, F11").titled("Fullscreen").browse();
+pub const FULL_SCREEN: Action = standard::FULL_SCREEN.keys("F, F11").titled("Full Screen").browse();
 pub const MENU_BAR: Action = standard::MENU_BAR.titled("Show Menu Bar").group(VIEW);
 
 pub const QUICK_ACTIONS: Action = standard::QUICK_ACTIONS;
@@ -100,7 +100,7 @@ pub const ALL: &[Action] = &[
 ];
 
 /// Keys the Keyboard page shows that can't change.
-pub const FIXED: &[Fixed] = &[Fixed { group: SEEK, label: "Go to a tenth of the way", keys: "0 to 9" }, Fixed { group: VIEW, label: "Leave fullscreen or the small window", keys: "Esc" }];
+pub const FIXED: &[Fixed] = &[Fixed { group: SEEK, label: "Go to a tenth of the way", keys: "0 to 9" }, Fixed { group: VIEW, label: "Leave full screen or the small window", keys: "Esc" }];
 
 #[cfg(test)]
 mod tests {

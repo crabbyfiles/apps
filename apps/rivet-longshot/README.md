@@ -79,7 +79,7 @@ xdg-mime default rivet-longshot.desktop image/png image/jpeg image/webp image/gi
 | H / V | Flip across / top to bottom |
 | Ctrl+S | Save the turned picture |
 | F5 | Slideshow (Space pauses, Esc ends) |
-| F11 or F | Fill the screen |
+| F11 or F | Full screen |
 | I | Details |
 | Ctrl+C | Copy |
 | Delete | Move to Trash |

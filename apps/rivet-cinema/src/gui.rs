@@ -1307,7 +1307,7 @@ impl PlayApp {
                     rivet_menu::hamburger(ui, "Menu", |m| self.menus(m, &ctx));
                 }
                 let full = self.fullscreen();
-                if glyphs::button(ui, if full { Glyph::Windowed } else { Glyph::Fullscreen }, 36.0, &self.tip(if full { "Leave Fullscreen" } else { "Fullscreen" }, &keys::FULL_SCREEN), false, accent).clicked() {
+                if glyphs::button(ui, if full { Glyph::Windowed } else { Glyph::Fullscreen }, 36.0, &self.tip(if full { "Leave Full Screen" } else { "Full Screen" }, &keys::FULL_SCREEN), false, accent).clicked() {
                     self.set_fullscreen(!full);
                 }
                 if glyphs::button(ui, Glyph::OnTop, 36.0, &self.tip("Keep on Top in a Small Window", &keys::ON_TOP), self.on_top, accent).clicked() {
