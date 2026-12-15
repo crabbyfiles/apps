@@ -1,1 +1,1 @@
-- On X11, a computer without libxkbcommon-x11 gets the command that installs it, instead of a crash at start.
+- On X11 without libxkbcommon-x11, the app stops at start with the command that installs it, instead of crashing.

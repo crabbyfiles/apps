@@ -1,1 +1,1 @@
-- In a window on X11, a computer without libxkbcommon-x11 gets the command that installs it, instead of a crash at start.
+- In a window on X11 without libxkbcommon-x11, Softcore stops at start with the command that installs it, instead of crashing.
