@@ -207,7 +207,7 @@ impl FtpApp {
             if let Some(i) = pick {
                 self.switch_tab(i);
             }
-            if ui.button("+").on_hover_text("New tab (Ctrl+T)").clicked() {
+            if ui.button("+").on_hover_text(self.tip("New tab", super::menus::Cmd::NewTab)).clicked() {
                 add = true;
             }
         });

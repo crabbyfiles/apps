@@ -1,7 +1,10 @@
 //! Everything the menus and keyboard shortcuts can do, the menu bar, and the menu button shown
 //! when the menu bar is hidden.
 
-use eframe::egui::{self, Key, KeyboardShortcut, Modifiers};
+use eframe::egui;
+use rivet_look::keys::{Action, Scope};
+
+use crate::keys;
 
 use super::*;
 
@@ -45,70 +48,54 @@ pub(super) enum Cmd {
     About,
 }
 
-const CTRL: Modifiers = Modifiers::COMMAND;
-const CTRL_SHIFT: Modifiers = Modifiers { shift: true, ..Modifiers::COMMAND };
-const ALT: Modifiers = Modifiers::ALT;
-
-/// Shortcuts that work anywhere in the window (also while a text field has the keyboard).
-pub(super) const GLOBAL: &[(Modifiers, Key, Cmd)] = &[
-    // Shifted ones first: Ctrl+N would also match Ctrl+Shift+N (extra Shift is ignored).
-    (CTRL_SHIFT, Key::N, Cmd::NewWindow),
-    (CTRL_SHIFT, Key::K, Cmd::NewConnection),
-    (CTRL_SHIFT, Key::D, Cmd::Disconnect),
-    (CTRL_SHIFT, Key::Tab, Cmd::PrevTab),
-    (CTRL, Key::N, Cmd::NewFolder),
-    (CTRL, Key::K, Cmd::QuickConnect),
-    (CTRL, Key::Comma, Cmd::Preferences),
-    (CTRL, Key::Q, Cmd::Quit),
-    (CTRL, Key::M, Cmd::ToggleMenubar),
-    (Modifiers::NONE, Key::F9, Cmd::ToggleSidebar),
-    (Modifiers::NONE, Key::F8, Cmd::ToggleQueue),
-    (CTRL, Key::H, Cmd::ToggleHidden),
-    (Modifiers::NONE, Key::F5, Cmd::Refresh),
-    (ALT, Key::Home, Cmd::LocalHome),
-    (CTRL, Key::L, Cmd::TypePath),
-    (CTRL, Key::U, Cmd::Upload),
-    (CTRL, Key::D, Cmd::Download),
-    (Modifiers::NONE, Key::F1, Cmd::Shortcuts),
-    (CTRL, Key::T, Cmd::NewTab),
-    (CTRL, Key::W, Cmd::CloseTab),
-    (CTRL, Key::PageDown, Cmd::NextTab),
-    (CTRL, Key::PageUp, Cmd::PrevTab),
-    (CTRL, Key::Tab, Cmd::NextTab),
+/// The command each action runs: a key, a menu row and the toolbar all reach [FtpApp::run].
+const BINDINGS: &[(Action, Cmd)] = &[
+    (keys::NEW_FOLDER, Cmd::NewFolder),
+    (keys::PREVIEW, Cmd::Preview),
+    (keys::OPEN_IN_EDITOR, Cmd::EditRemote),
+    (keys::PROPERTIES, Cmd::Properties),
+    (keys::NEW_WINDOW, Cmd::NewWindow),
+    (keys::NEW_TAB, Cmd::NewTab),
+    (keys::NEW_CONNECTION, Cmd::NewConnection),
+    (keys::QUICK_CONNECT, Cmd::QuickConnect),
+    (keys::EDIT_CONNECTION, Cmd::EditConnection),
+    (keys::DISCONNECT, Cmd::Disconnect),
+    (keys::CLOSE_TAB, Cmd::CloseTab),
+    (keys::CLOSE_WINDOW, Cmd::Quit),
+    (keys::SELECT_ALL, Cmd::SelectAll),
+    (keys::COPY_LOCATION, Cmd::CopyLocation),
+    (keys::RENAME, Cmd::Rename),
+    (keys::DELETE, Cmd::Delete),
+    (keys::PREFERENCES, Cmd::Preferences),
+    (keys::RELOAD, Cmd::Refresh),
+    (keys::HIDDEN_FILES, Cmd::ToggleHidden),
+    (keys::SIDEBAR, Cmd::ToggleSidebar),
+    (keys::TRANSFERS, Cmd::ToggleQueue),
+    (keys::MENU_BAR, Cmd::ToggleMenubar),
+    (keys::SORT_NAME, Cmd::SortBy(crate::listing::SortCol::Name)),
+    (keys::SORT_SIZE, Cmd::SortBy(crate::listing::SortCol::Size)),
+    (keys::SORT_MODIFIED, Cmd::SortBy(crate::listing::SortCol::Modified)),
+    (keys::SORT_REVERSED, Cmd::SortReverse),
+    (keys::UP, Cmd::Up),
+    (keys::HOME, Cmd::LocalHome),
+    (keys::SERVER_HOME, Cmd::ServerHome),
+    (keys::LOCATION, Cmd::TypePath),
+    (keys::OTHER_PANE, Cmd::SwitchPane),
+    (keys::NEXT_TAB, Cmd::NextTab),
+    (keys::PREVIOUS_TAB, Cmd::PrevTab),
+    (keys::UPLOAD, Cmd::Upload),
+    (keys::DOWNLOAD, Cmd::Download),
+    (keys::CLEAR_FINISHED, Cmd::ClearFinished),
+    (keys::KEYBOARD_SHORTCUTS, Cmd::Shortcuts),
+    (keys::ABOUT, Cmd::About),
 ];
 
-/// Shortcuts for the file lists (only when no text field has the keyboard).
-pub(super) const LIST: &[(Modifiers, Key, Cmd)] = &[
-    (CTRL, Key::A, Cmd::SelectAll),
-    (Modifiers::NONE, Key::F2, Cmd::Rename),
-    (Modifiers::NONE, Key::Delete, Cmd::Delete),
-    (Modifiers::NONE, Key::Backspace, Cmd::Up),
-    (ALT, Key::ArrowUp, Cmd::Up),
-    (Modifiers::NONE, Key::Tab, Cmd::SwitchPane),
-    (Modifiers::NONE, Key::F4, Cmd::EditRemote),
-    (Modifiers::NONE, Key::Space, Cmd::Preview),
-    (CTRL, Key::I, Cmd::Properties),
-];
+fn cmd_of(id: &str) -> Option<Cmd> {
+    BINDINGS.iter().find(|(a, _)| a.id == id).map(|(_, c)| *c)
+}
 
-/// The shortcut shown beside a command in the menus.
-pub(super) fn shortcut_for(cmd: Cmd) -> String {
-    let Some((m, k, _)) = GLOBAL.iter().chain(LIST).find(|(_, _, c)| *c == cmd) else { return String::new() };
-    let mut s = String::new();
-    if m.shift {
-        s.push_str("Shift+");
-    }
-    if m.command {
-        s.push_str("Ctrl+");
-    }
-    if m.alt {
-        s.push_str("Alt+");
-    }
-    s.push_str(match k {
-        Key::Comma => ",",
-        Key::ArrowUp => "Up",
-        other => other.name(),
-    });
-    s
+fn action_of(cmd: Cmd) -> Option<&'static Action> {
+    BINDINGS.iter().find(|(_, c)| *c == cmd).map(|(a, _)| a)
 }
 
 impl FtpApp {
@@ -277,43 +264,48 @@ impl FtpApp {
         }
     }
 
-    /// Shortcuts: the global ones always, the list ones when no text field or dialog has the
-    /// keyboard.
+    /// The keys: those that work anywhere always, the file lists' when no text field or dialog
+    /// has the keyboard.
     pub(super) fn shortcuts(&mut self, ctx: &egui::Context) {
         if self.preview.is_some() || self.form.is_some() || self.prompt.is_some() || self.new_key.is_some() {
             return;
         }
         let typing = ctx.memory(|m| m.focused().is_some());
-        let mut hits = Vec::new();
-        ctx.input_mut(|i| {
-            for (m, k, c) in GLOBAL {
-                if i.consume_shortcut(&KeyboardShortcut::new(*m, *k)) {
-                    hits.push(*c);
-                }
-            }
-            if !typing {
-                for (m, k, c) in LIST {
-                    if i.consume_shortcut(&KeyboardShortcut::new(*m, *k)) {
-                        hits.push(*c);
-                    }
-                }
-            }
+        let hits = self.s.keys.take(ctx, |s| match s {
+            Scope::Window => true,
+            Scope::Browse => !typing,
+            Scope::Text => false,
         });
-        for c in hits {
+        for c in hits.into_iter().filter_map(cmd_of) {
             self.run(c, ctx);
         }
     }
 
+    /// The key a command has now, as the menus and tooltips show it.
+    pub(super) fn shortcut_for(&self, cmd: Cmd) -> String {
+        action_of(cmd).map(|a| self.s.keys.shown(a)).unwrap_or_default()
+    }
+
+    /// A tooltip's words, with the command's key after them when it has one.
+    pub(super) fn tip(&self, text: &str, cmd: Cmd) -> String {
+        match self.shortcut_for(cmd) {
+            k if k.is_empty() => text.to_string(),
+            k => format!("{text} ({k})"),
+        }
+    }
+
     /// A menu item that runs a command, with its shortcut beside it.
-    fn item(&mut self, m: &mut rivet_menu::Menus, ctx: &egui::Context, label: &str, cmd: Cmd, enabled: bool) {
-        if m.item(label, &shortcut_for(cmd), enabled) {
+    fn item(&mut self, m: &mut rivet_menu::Menus, ctx: &egui::Context, cmd: Cmd, enabled: bool) {
+        let Some(a) = action_of(cmd) else { return };
+        if m.action(&self.s.keys, a, enabled) {
             self.run(cmd, ctx);
         }
     }
 
     /// A menu item with a check box in front.
-    fn toggle(&mut self, m: &mut rivet_menu::Menus, ctx: &egui::Context, on: bool, label: &str, cmd: Cmd) {
-        if m.check(label, &shortcut_for(cmd), on) {
+    fn toggle(&mut self, m: &mut rivet_menu::Menus, ctx: &egui::Context, on: bool, cmd: Cmd) {
+        let Some(a) = action_of(cmd) else { return };
+        if m.action_check(&self.s.keys, a, on) {
             self.run(cmd, ctx);
         }
     }
@@ -330,15 +322,15 @@ impl FtpApp {
         let sel_focus = self.pane_ref(focus).selected.len();
         let can_edit = focus == Side::Local || connected;
         m.menu("File", |m| {
-            self.item(m, ctx, "Create New Folder", Cmd::NewFolder, can_edit);
+            self.item(m, ctx, Cmd::NewFolder, can_edit);
             let one_file = focus == Side::Remote && connected && self.remote.selected_entries().first().is_some_and(|e| !e.is_dir) && sel_remote && self.remote.selected.len() == 1;
-            self.item(m, ctx, "Preview", Cmd::Preview, sel_focus > 0 && (focus == Side::Local || connected));
-            self.item(m, ctx, "Open in Editor", Cmd::EditRemote, one_file);
-            self.item(m, ctx, "Properties", Cmd::Properties, sel_focus > 0 && (focus == Side::Local || connected));
+            self.item(m, ctx, Cmd::Preview, sel_focus > 0 && (focus == Side::Local || connected));
+            self.item(m, ctx, Cmd::EditRemote, one_file);
+            self.item(m, ctx, Cmd::Properties, sel_focus > 0 && (focus == Side::Local || connected));
             m.separator();
-            self.item(m, ctx, "New Window", Cmd::NewWindow, true);
-            self.item(m, ctx, "New Tab", Cmd::NewTab, true);
-            self.item(m, ctx, "New Connection…", Cmd::NewConnection, true);
+            self.item(m, ctx, Cmd::NewWindow, true);
+            self.item(m, ctx, Cmd::NewTab, true);
+            self.item(m, ctx, Cmd::NewConnection, true);
             m.menu("Connect To", |m| {
                 if self.store.items.is_empty() {
                     m.note("No saved connections");
@@ -349,64 +341,67 @@ impl FtpApp {
                     }
                 }
             });
-            self.item(m, ctx, "Quick Connect", Cmd::QuickConnect, true);
-            self.item(m, ctx, "Edit Connection…", Cmd::EditConnection, saved_conn);
-            self.item(m, ctx, "Disconnect", Cmd::Disconnect, self.conn.is_some());
+            self.item(m, ctx, Cmd::QuickConnect, true);
+            self.item(m, ctx, Cmd::EditConnection, saved_conn);
+            self.item(m, ctx, Cmd::Disconnect, self.conn.is_some());
             m.separator();
-            self.item(m, ctx, if self.tab_count() > 1 { "Close Tab" } else { "Close Tab (Disconnect)" }, Cmd::CloseTab, self.tab_count() > 1 || self.conn.is_some());
-            self.item(m, ctx, "Close Window", Cmd::Quit, true);
+            let label = if self.tab_count() > 1 { "Close Tab" } else { "Close Tab (Disconnect)" };
+            if m.item(label, &self.s.keys.shown(&keys::CLOSE_TAB), self.tab_count() > 1 || self.conn.is_some()) {
+                self.run(Cmd::CloseTab, ctx);
+            }
+            self.item(m, ctx, Cmd::Quit, true);
         });
         m.menu("Edit", |m| {
-            self.item(m, ctx, "Select All", Cmd::SelectAll, true);
-            self.item(m, ctx, "Copy Location", Cmd::CopyLocation, focus == Side::Local || connected);
+            self.item(m, ctx, Cmd::SelectAll, true);
+            self.item(m, ctx, Cmd::CopyLocation, focus == Side::Local || connected);
             m.separator();
-            self.item(m, ctx, "Rename…", Cmd::Rename, can_edit && sel_focus == 1);
-            self.item(m, ctx, "Delete from Server…", Cmd::Delete, focus == Side::Remote && connected && sel_focus > 0);
+            self.item(m, ctx, Cmd::Rename, can_edit && sel_focus == 1);
+            self.item(m, ctx, Cmd::Delete, focus == Side::Remote && connected && sel_focus > 0);
             m.separator();
-            self.item(m, ctx, "Preferences", Cmd::Preferences, true);
+            self.item(m, ctx, Cmd::Preferences, true);
         });
         m.menu("View", |m| {
-            self.item(m, ctx, "Reload", Cmd::Refresh, true);
+            self.item(m, ctx, Cmd::Refresh, true);
             m.separator();
-            self.toggle(m, ctx, self.s.show_hidden, "Show Hidden Files", Cmd::ToggleHidden);
-            self.toggle(m, ctx, self.s.show_sidebar, "Connections", Cmd::ToggleSidebar);
-            self.toggle(m, ctx, self.s.show_queue, "Transfers", Cmd::ToggleQueue);
+            self.toggle(m, ctx, self.s.show_hidden, Cmd::ToggleHidden);
+            self.toggle(m, ctx, self.s.show_sidebar, Cmd::ToggleSidebar);
+            self.toggle(m, ctx, self.s.show_queue, Cmd::ToggleQueue);
             // The menu bar can't be turned back on from the panel, so only the window's own has it.
             if !m.recording() {
-                self.toggle(m, ctx, self.s.show_menubar, "Menubar", Cmd::ToggleMenubar);
+                self.toggle(m, ctx, self.s.show_menubar, Cmd::ToggleMenubar);
             }
             m.separator();
             m.menu("Sort Items", |m| {
                 let sort = self.pane_ref(focus).sort;
                 for (col, label) in [(SortCol::Name, "By Name"), (SortCol::Size, "By Size"), (SortCol::Modified, "By Modification Date")] {
-                    if m.radio(label, &shortcut_for(Cmd::SortBy(col)), sort.col == col) {
+                    if m.radio(label, &self.shortcut_for(Cmd::SortBy(col)), sort.col == col) {
                         self.run(Cmd::SortBy(col), ctx);
                     }
                 }
                 m.separator();
-                self.toggle(m, ctx, sort.desc, "Reversed Order", Cmd::SortReverse);
+                self.toggle(m, ctx, sort.desc, Cmd::SortReverse);
             });
         });
         m.menu("Go", |m| {
-            self.item(m, ctx, "Open Parent", Cmd::Up, true);
+            self.item(m, ctx, Cmd::Up, true);
             m.separator();
-            self.item(m, ctx, "Home", Cmd::LocalHome, true);
-            self.item(m, ctx, "Server Home", Cmd::ServerHome, connected);
+            self.item(m, ctx, Cmd::LocalHome, true);
+            self.item(m, ctx, Cmd::ServerHome, connected);
             m.separator();
-            self.item(m, ctx, "Location…", Cmd::TypePath, focus == Side::Local || connected);
-            self.item(m, ctx, "Other Pane", Cmd::SwitchPane, true);
+            self.item(m, ctx, Cmd::TypePath, focus == Side::Local || connected);
+            self.item(m, ctx, Cmd::SwitchPane, true);
         });
         m.menu("Transfer", |m| {
-            self.item(m, ctx, "Upload", Cmd::Upload, connected && sel_local);
-            self.item(m, ctx, "Download", Cmd::Download, connected && sel_remote);
+            self.item(m, ctx, Cmd::Upload, connected && sel_local);
+            self.item(m, ctx, Cmd::Download, connected && sel_remote);
             m.separator();
             let finished = self.queue.iter().any(|j| j.state != JobState::Waiting);
-            self.item(m, ctx, "Clear Finished", Cmd::ClearFinished, finished);
+            self.item(m, ctx, Cmd::ClearFinished, finished);
         });
         m.menu("Help", |m| {
-            self.item(m, ctx, "Keyboard Shortcuts", Cmd::Shortcuts, true);
+            self.item(m, ctx, Cmd::Shortcuts, true);
             m.separator();
-            self.item(m, ctx, "About Rivet FTP", Cmd::About, true);
+            self.item(m, ctx, Cmd::About, true);
         });
     }
 }

@@ -3,6 +3,7 @@
 //! plain ssh.
 
 mod gui;
+mod keys;
 mod listing;
 mod settings;
 mod sftp;
