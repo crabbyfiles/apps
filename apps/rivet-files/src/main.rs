@@ -348,10 +348,7 @@ fn main() -> eframe::Result {
 
     // winit panics from inside xkbcommon-dl when libxkbcommon-x11 is missing.
     // Tell the person which package to install instead.
-    if let Err(msg) = cli::ensure_gui_libraries() {
-        eprintln!("{msg}");
-        std::process::exit(1);
-    }
+    rivet_kit::gui_libs::require();
 
     // Screenshots are drawn in memory: a window only gets frames while the screen shows it.
     if screenshot.is_some() && std::env::var_os("RIVET_SHOT_WINDOW").is_none() {

@@ -122,7 +122,7 @@ pub(super) fn field(ui: &mut egui::Ui, label: &str, id: egui::Id, list: &mut Str
         // or a line of its own when that's too little.
         let left = ui.max_rect().right() - ui.cursor().min.x - right - 8.0;
         let room = if left >= 120.0 { left } else { (ui.max_rect().width() - right - 8.0).max(120.0) };
-        ui.add(egui::TextEdit::singleline(typing).id(id).frame(egui::Frame::NONE).desired_width(room).margin(egui::Margin::symmetric(2, 4)).hint_text(if people.is_empty() { hint } else { "" })).accessible_name(label)
+        ui.add(egui::TextEdit::singleline(typing).id(id).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(2, 4))).desired_width(room).hint_text(if people.is_empty() { hint } else { "" })).accessible_name(label)
     });
     let resp = row.inner;
     if focus {

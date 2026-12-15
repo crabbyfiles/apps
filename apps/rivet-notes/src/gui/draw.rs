@@ -836,7 +836,6 @@ impl NotesApp {
                         egui::TextEdit::singleline(&mut buf)
                             .id(title_id)
                             .frame(egui::Frame::NONE)
-                            .margin(egui::Margin::ZERO)
                             .font(egui::FontId::new(25.0 * fonts::scale(), rivet_look::live::editor_bold_family())) // check-app: allow (the note font the person picked; ui_font is the interface font)
                             .text_color(v.strong_text_color())
                             .hint_text("Untitled")

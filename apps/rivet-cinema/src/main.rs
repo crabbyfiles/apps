@@ -117,6 +117,7 @@ fn main() -> ExitCode {
         viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions { viewport, persist_window: false, renderer: eframe::Renderer::Glow, ..Default::default() };
+    rivet_kit::gui_libs::require();
     match eframe::run_native("Rivet Cinema", options, Box::new(move |cc| Ok(Box::new(gui::PlayApp::new(cc, files, None))))) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

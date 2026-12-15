@@ -3231,7 +3231,6 @@ impl App {
                     .id_salt(("composer", conv.key()))
                     .hint_text(hint)
                     .frame(egui::Frame::NONE)
-                    .background_color(Color32::TRANSPARENT)
                     .desired_rows(1)
                     .desired_width(ui.available_width())
                     .return_key(Some(egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::Enter)))

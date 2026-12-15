@@ -276,6 +276,7 @@ fn main() -> ExitCode {
         viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions { viewport, persist_window: false, ..Default::default() };
+    rivet_kit::gui_libs::require();
     match eframe::run_native("Rivet Calendar", options, Box::new(move |cc| Ok(Box::new(app::CalendarApp::new(cc, launch, None, inbox))))) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

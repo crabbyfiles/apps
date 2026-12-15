@@ -98,6 +98,7 @@ fn window(open: Option<String>, screenshot: Option<PathBuf>) -> ExitCode {
         viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions { viewport, persist_window: false, ..Default::default() };
+    rivet_kit::gui_libs::require();
     match eframe::run_native("Rivet FTP", options, Box::new(move |cc| Ok(Box::new(gui::FtpApp::new(cc, open, None))))) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

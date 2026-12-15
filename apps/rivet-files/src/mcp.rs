@@ -260,7 +260,7 @@ pub fn app(ctx: &Ctx) -> App<'_> {
 }
 
 pub fn serve() {
-    let ctx = Ctx { home: crate::places::home(), display: crate::cli::current_session() != crate::cli::Session::Headless };
+    let ctx = Ctx { home: crate::places::home(), display: rivet_kit::gui_libs::current_session() != rivet_kit::gui_libs::Session::Headless };
     app(&ctx).serve();
 }
 
