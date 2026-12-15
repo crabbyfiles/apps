@@ -339,6 +339,38 @@ pub fn primary_button(ui: &mut egui::Ui, text: &str) -> egui::Response {
     ui.add(egui::Button::new(egui::RichText::new(text).color(v.selection.stroke.color)).fill(fill).corner_radius(crate::theme::r_button()))
 }
 
+/// A button with words at `height`: a toolbar's ([`crate::toolbar::BUTTON`]) or, in a section's
+/// header, a smaller one ([`crate::toolbar::SMALL_BUTTON`]), with room either side of its words
+/// so it sits level with the icon buttons, fields and choices beside it. `primary` fills it in
+/// the accent like [`primary_button`], for the main thing to do.
+pub fn text_button(ui: &mut egui::Ui, text: &str, primary: bool, height: f32) -> egui::Response {
+    let v = ui.visuals();
+    let b = if primary { egui::Button::new(egui::RichText::new(text).color(v.selection.stroke.color)).fill(v.selection.bg_fill) } else { egui::Button::new(text) };
+    ui.scope(|ui| {
+        ui.spacing_mut().button_padding.x = (height * 0.38).round();
+        ui.add(b.corner_radius(crate::theme::r_button()).min_size(Vec2::new(0.0, height)))
+    })
+    .inner
+}
+
+/// A one-line text field at `height`, `width` wide, its text centered in it top to bottom, to
+/// stand beside [`text_button`]s and [`choice`]s. Add a font or a hint, then `ui.add` it.
+pub fn field(text: &mut dyn egui::TextBuffer, width: f32, height: f32) -> egui::TextEdit<'_> {
+    egui::TextEdit::singleline(text).desired_width(width).min_size(Vec2::new(0.0, height)).align(egui::Align2::LEFT_CENTER).margin(egui::Margin::symmetric((height * 0.3).round() as i8, 2))
+}
+
+/// A drop-down choice at `height`, at least `width` wide, showing `selected`, with `menu` as
+/// its list: egui's combo box drawn level with [`text_button`]s and [`field`]s.
+pub fn choice<'a, R>(ui: &mut egui::Ui, id: impl egui::AsIdSalt, selected: impl egui::IntoAtoms<'a>, width: f32, height: f32, menu: impl FnOnce(&mut egui::Ui) -> R) -> egui::InnerResponse<Option<R>> {
+    ui.scope(|ui| {
+        let s = ui.spacing_mut();
+        s.interact_size.y = height;
+        s.button_padding.x = (height * 0.3).round();
+        egui::ComboBox::from_id_salt(id).selected_text(selected).width(width).show_ui(ui, menu)
+    })
+    .inner
+}
+
 /// A small colored label ("Alpha", "Newer"): `color` mixed into the surface, and in Retro
 /// outlined like a sticker.
 pub fn tag(ui: &mut egui::Ui, text: &str, color: Color32) -> egui::Response {
