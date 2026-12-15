@@ -3,6 +3,7 @@
 //! Extract use too; this is the window around it, and a command line for other programs.
 
 mod gui;
+mod keys;
 mod prefs;
 mod settings;
 

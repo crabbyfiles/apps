@@ -52,20 +52,6 @@ impl Page {
     }
 }
 
-/// The keys, for the Keyboard page. Keep it in step with `ViceApp::shortcuts` and the menus.
-const KEYS: &[(&str, &str)] = &[
-    ("Open an archive", "Ctrl+O"),
-    ("Compress files", "Ctrl+N"),
-    ("Extract everything", "Ctrl+E"),
-    ("Find in the archive", "Ctrl+F"),
-    ("Select everything", "Ctrl+A"),
-    ("Clear the selection", "Esc"),
-    ("Up a folder", "Backspace"),
-    ("Show or hide the menu bar", "Ctrl+M"),
-    ("Preferences", "Ctrl+,"),
-    ("Quit", "Ctrl+Q"),
-];
-
 /// Whether Preferences is open, on which page, and its window.
 pub struct Prefs {
     pub open: bool,
@@ -95,6 +81,7 @@ impl ViceApp {
         let app_icon = rivet_look::app_icon::texture(ctx, &crate::gui::ICON, 192);
         let palette = self.look.palette().cloned();
         let before = self.s.clone();
+        let mut keys_changed = false;
         let mut win = std::mem::replace(&mut self.prefs.win, WinState::new(48, Vec2::ZERO));
         let shown = prefs::show(ctx, &mut win, &tabs, Page::ALL.iter().position(|p| *p == page).unwrap_or(0), page != Page::About, |ui| match page {
             Page::General => card(ui, "Window", |ui| {
@@ -103,7 +90,9 @@ impl ViceApp {
             Page::Appearance => {
                 prefs::appearance(ui, palette.as_ref(), &mut self.s.look);
             }
-            Page::Keyboard => card(ui, "Keys", |ui| prefs::keys(ui, "vice-keys", KEYS)),
+            Page::Keyboard => {
+                keys_changed = rivet_look::keys::page(ui, "vice-keys", &mut self.s.keys, crate::keys::FIXED);
+            }
             Page::About => prefs::about(ui, app_icon.as_ref(), "Rivet Vice", env!("CARGO_PKG_VERSION"), "Open archives, extract from them and make new ones."),
         });
         self.prefs.win = win;
@@ -113,7 +102,7 @@ impl ViceApp {
         if !shown.open {
             self.prefs.open = false;
         }
-        if self.s != before && self.live() {
+        if (keys_changed || self.s != before) && self.live() {
             self.s.save();
         }
     }
