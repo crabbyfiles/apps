@@ -1,0 +1,1 @@
+- The Reply box and the composer's To, Cc, Bcc, Subject and message fields get the padding around their text they were meant to have.

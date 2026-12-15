@@ -178,6 +178,7 @@ fn settings_window(screenshot: Option<PathBuf>) -> ExitCode {
         viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions { viewport, persist_window: false, ..Default::default() };
+    rivet_kit::gui_libs::require();
     match eframe::run_native("Rivet Shell Settings", options, Box::new(|cc| Ok(Box::new(settings_app::SettingsApp::new(cc, None))))) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

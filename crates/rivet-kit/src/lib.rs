@@ -3,6 +3,7 @@
 pub mod access;
 #[cfg(feature = "window")]
 pub mod app;
+pub mod gui_libs;
 pub mod headless;
 pub mod scale;
 pub mod soft;

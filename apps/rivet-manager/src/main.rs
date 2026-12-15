@@ -449,6 +449,7 @@ fn main() -> ExitCode {
         persist_window: false,
         ..Default::default()
     };
+    rivet_kit::gui_libs::require();
     match eframe::run_native(
         "Rivet Manager",
         options,

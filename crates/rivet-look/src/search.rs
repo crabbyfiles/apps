@@ -174,7 +174,7 @@ impl<'a> SearchBox<'a> {
             let clear_r = Rect::from_center_size(Pos2::new(rect.right() - pad / 2.0 - 11.0, rect.center().y), Vec2::splat(22.0));
             let right = if has_text { clear_r.left() - 2.0 } else { rect.right() - pad };
             let text_r = Rect::from_min_max(Pos2::new(icon_r.right() + 8.0, rect.top()), Pos2::new(right.max(icon_r.right() + 9.0), rect.bottom()));
-            let edit = egui::TextEdit::singleline(query).id(id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(egui::FontId::proportional(font)).hint_text(hint).align(egui::Align2::LEFT_CENTER).min_size(Vec2::new(0.0, text_r.height())).desired_width(text_r.width());
+            let edit = egui::TextEdit::singleline(query).id(id).frame(egui::Frame::NONE).font(egui::FontId::proportional(font)).hint_text(hint).align(egui::Align2::LEFT_CENTER).min_size(Vec2::new(0.0, text_r.height())).desired_width(text_r.width());
             let resp = ui.put(text_r, edit);
             changed |= resp.changed();
             if focus || (hold_focus && enabled && !resp.has_focus()) {

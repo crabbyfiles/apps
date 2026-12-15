@@ -796,7 +796,7 @@ impl MailApp {
             if !(inline && c.kind == Writing::Reply) {
                 ui.horizontal(|ui| {
                     recipients::row_label(ui, "Subject");
-                    ui.add(egui::TextEdit::singleline(&mut c.draft.subject).frame(egui::Frame::NONE).desired_width(ui.available_width()).margin(egui::Margin::symmetric(4, 4)).id_salt(("compose-subject", place as u8))).accessible_name("Subject");
+                    ui.add(egui::TextEdit::singleline(&mut c.draft.subject).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(4, 4))).desired_width(ui.available_width()).id_salt(("compose-subject", place as u8))).accessible_name("Subject");
                 });
                 sep(ui);
             }
@@ -825,8 +825,7 @@ impl MailApp {
                 };
                 let out = egui::TextEdit::multiline(&mut c.draft.body)
                     .id(body_id)
-                    .frame(egui::Frame::NONE)
-                    .margin(egui::Margin::symmetric(0, 2))
+                    .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(0, 2)))
                     .desired_rows(rows)
                     .desired_width(f32::INFINITY)
                     .lock_focus(true)

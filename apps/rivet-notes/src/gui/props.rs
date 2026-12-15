@@ -559,7 +559,6 @@ fn field(ui: &mut egui::Ui, text: &mut String, hint: &str, w: f32, color: Option
         .hint_text(egui::RichText::new(hint).color(v.weak_text_color().gamma_multiply(0.7)))
         .font(fonts::ui_font(13.0))
         .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(6, 3)))
-        .background_color(Color32::TRANSPARENT)
         .desired_width(w)
         .text_color_opt(color);
     let r = ui.add(edit);

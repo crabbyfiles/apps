@@ -168,7 +168,9 @@ pub fn matugen_args(path: &Path, mode: Mode, scheme: &str, contrast: f32) -> Vec
 /// Templates written for other shells may use colours those shells pass in, such as
 /// DankMaterialShell's `dank16` (a sixteen-colour terminal palette): they're made here from the
 /// picture's own colours and passed in too, so such templates work and matugen doesn't stop
-/// halfway (it stops at the first template that fails, leaving the rest unwritten).
+/// halfway (it stops at the first template that fails, leaving the rest unwritten). A matugen that
+/// knows `--continue-on-error` (3.1.0 and later) gets it too, so any other bad template is skipped
+/// and reported while the rest are still written.
 pub fn run_matugen(path: &Path, mode: Mode, scheme: &str, contrast: f32, done: impl FnOnce(Result<(), String>) + Send + 'static) {
     let mut args = matugen_args(path, mode, scheme, contrast);
     let probe: Vec<String> = matugen_args(path, mode, scheme, contrast).into_iter().filter(|a| a != "-q").chain(["--dry-run".into(), "--json".into(), "hex".into()]).collect();
@@ -179,6 +181,10 @@ pub fn run_matugen(path: &Path, mode: Mode, scheme: &str, contrast: f32, done: i
             args.push("--import-json-string".into());
             args.push(serde_json::json!({ "dank16": dank16(c) }).to_string());
         }
+        let help = std::process::Command::new("matugen").arg("--help").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok();
+        if help.is_some_and(|o| knows_continue_on_error(&String::from_utf8_lossy(&o.stdout))) {
+            args.push("--continue-on-error".into());
+        }
         let r = std::process::Command::new("matugen")
             .args(&args)
             .stdin(std::process::Stdio::null())
@@ -187,15 +193,24 @@ pub fn run_matugen(path: &Path, mode: Mode, scheme: &str, contrast: f32, done: i
             .output()
             .map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { "matugen isn't installed".to_string() } else { e.to_string() })
             .and_then(|o| {
-                if o.status.success() {
-                    return Ok(());
-                }
                 // matugen prints its errors on standard output, coloured.
                 let text = format!("{}\n{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr));
+                if o.status.success() {
+                    // With --continue-on-error a bad template is reported and skipped.
+                    if strip_ansi(&text).contains("╭─[") {
+                        eprintln!("rivet-shell: matugen skipped {}", matugen_error(&text));
+                    }
+                    return Ok(());
+                }
                 Err(matugen_error(&text))
             });
         done(r);
     });
+}
+
+/// Whether matugen's `--help` lists `--continue-on-error`.
+fn knows_continue_on_error(help: &str) -> bool {
+    help.lines().any(|l| l.split([' ', ',', '=']).any(|w| w == "--continue-on-error"))
 }
 
 /// matugen's error output, made readable: which template, where, and what.
@@ -517,6 +532,8 @@ mod tests {
         assert!(px.as_chunks::<4>().0.iter().all(|p| p[3] == 255));
         assert_eq!(matugen_args(Path::new("/w.png"), Mode::Light, "scheme-vibrant", 0.0), ["image", "/w.png", "-m", "light", "-t", "scheme-vibrant", "-q"]);
         assert_eq!(matugen_args(Path::new("/w.png"), Mode::Dark, "", -0.5), ["image", "/w.png", "-m", "dark", "--contrast=-0.50", "-q"]);
+        assert!(knows_continue_on_error("Options:\n  -q, --quiet\n      --continue-on-error\n      --fallback-color <STRING>  The color"));
+        assert!(!knows_continue_on_error("Options:\n  -q, --quiet  Whether to show no output\n  -h, --help  Print help"));
         // A palette for templates that expect dank16, with or without custom colours.
         let c = serde_json::json!({ "primary": { "dark": "#ccbeff", "light": "#625690" }, "red": { "dark": "#ff8080", "light": "#a01010" } });
         let d = dank16(&c);

@@ -143,7 +143,7 @@ fn field(ui: &mut egui::Ui, text: &mut String, hint: &str, id: egui::Id, width: 
         .stroke(stroke)
         .corner_radius(r_button())
         .inner_margin(egui::Margin::symmetric(8, 4))
-        .show(ui, |ui| ui.add(egui::TextEdit::singleline(text).id(id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(fonts::ui_font(13.0)).min_size(Vec2::new(0.0, 18.0)).align(Align2::LEFT_CENTER).hint_text(hint).desired_width(width)))
+        .show(ui, |ui| ui.add(egui::TextEdit::singleline(text).id(id).frame(egui::Frame::NONE).font(fonts::ui_font(13.0)).min_size(Vec2::new(0.0, 18.0)).align(Align2::LEFT_CENTER).hint_text(hint).desired_width(width)))
         .inner
         .accessible_name(hint)
 }
