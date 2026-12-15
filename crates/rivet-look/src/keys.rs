@@ -655,6 +655,42 @@ pub fn take(i: &mut egui::InputState, mods: Modifiers, key: Key) -> bool {
     !one.take_from(&mut i.events, held, |_| true).is_empty()
 }
 
+/// What Quick Actions (Ctrl+Shift+P) did this frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quick {
+    /// Run this action.
+    Run(&'static str),
+    /// Esc, or a click outside.
+    Close,
+}
+
+/// Quick Actions for an app with no list of its own: every action of `map` but those in
+/// `leave_out` (Quick Actions itself), ranked by what's typed, with their keys now. `state`
+/// gives a check box to actions that are on or off. Call it every frame while `panel` is open.
+pub fn quick_actions(ctx: &egui::Context, panel: &mut crate::quick::QuickPanel, map: &Keymap, leave_out: &[&str], state: impl Fn(&Action) -> Option<bool>) -> Option<Quick> {
+    use crate::quick::{QuickEvent, QuickRow, QuickText, fuzzy_score, legend};
+    let q = panel.query.trim().to_string();
+    let mut ranked: Vec<(i32, &Action)> = map
+        .actions()
+        .iter()
+        .filter(|a| !leave_out.contains(&a.id))
+        .filter_map(|a| {
+            let label = a.label.trim_end_matches('…');
+            fuzzy_score(label, &q).max(fuzzy_score(&format!("{} {label}", a.group), &q).map(|v| v - 200)).map(|v| (v, a))
+        })
+        .collect();
+    if !q.is_empty() {
+        ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
+    }
+    let rows: Vec<QuickRow> = ranked.iter().map(|(_, a)| QuickRow::Command { group: a.group.to_string(), label: a.label.to_string(), keys: map.shown(a), state: state(a) }).collect();
+    let keys = legend(&[("Up/Down", "choose"), ("Enter", "run"), ("Esc", "close")]);
+    let text = QuickText { hint: "Run an action…", empty: "No actions match", legend: &keys, none: "" };
+    match panel.show(ctx, "rivet-quick-actions", &rows, &text, None)? {
+        QuickEvent::Pick(i) => ranked.get(i).map(|(_, a)| Quick::Run(a.id)).or(Some(Quick::Close)),
+        QuickEvent::Close => Some(Quick::Close),
+    }
+}
+
 /// The ids of actions that close the window or quit: an app whose keymap has one decides its
 /// own quit key.
 const QUITS: [&str; 2] = ["quit", "close_window"];
