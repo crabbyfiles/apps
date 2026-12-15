@@ -1,0 +1,2 @@
+- Ctrl+Shift+P opens Quick Actions and Ctrl+Shift+R rotates left. Before, they printed and rotated right.
+- Shift+Space goes up a screen instead of down.

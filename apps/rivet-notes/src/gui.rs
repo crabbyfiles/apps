@@ -1187,9 +1187,10 @@ impl NotesApp {
         let shift = Modifiers { shift: true, ..Modifiers::COMMAND };
         let daily_on = self.s.daily_notes;
         let todos_on = self.s.super_todos;
-        // Ctrl+Alt+N and Shift+Ctrl+I first: Ctrl+N and Ctrl+I patterns also match them.
+        // Each key needs exactly its modifiers: Ctrl+Shift+T is the todo key, never Ctrl+T.
+        let take = rivet_look::shortcut::take;
         let alt = Modifiers { alt: true, ..Modifiers::COMMAND };
-        let (from_template, insert_template) = ctx.input_mut(|i| (i.consume_shortcut(&KeyboardShortcut::new(alt, Key::N)), i.consume_shortcut(&KeyboardShortcut::new(shift, Key::I))));
+        let (from_template, insert_template) = ctx.input_mut(|i| (take(i, alt, Key::N), take(i, shift, Key::I)));
         if from_template && self.vault.is_some() {
             self.toggle_quick(quick::QuickKind::Template(templates::Use::New));
         }
@@ -1198,21 +1199,20 @@ impl NotesApp {
         }
         let (f, n, s, comma, m, b, st, t, qa, qo, find, pk, day, zen) = ctx.input_mut(|i| {
             (
-                // Shift first: a plain Ctrl+N pattern also matches with Shift held.
-                i.consume_shortcut(&KeyboardShortcut::new(shift, Key::N)),
-                i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::N)),
-                i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::S)),
-                i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::Comma)),
-                i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::M)),
-                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::NONE, Key::F9)),
-                todos_on && i.consume_shortcut(&KeyboardShortcut::new(shift, Key::T)),
-                i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::T)),
-                i.consume_shortcut(&KeyboardShortcut::new(shift, Key::P)),
-                i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::P)),
-                i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::F)),
-                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::NONE, Key::F11)),
-                daily_on && i.consume_shortcut(&KeyboardShortcut::new(cmd, Key::D)),
-                i.consume_shortcut(&KeyboardShortcut::new(Modifiers::NONE, Key::F12)),
+                take(i, shift, Key::N),
+                take(i, cmd, Key::N),
+                take(i, cmd, Key::S),
+                take(i, cmd, Key::Comma),
+                take(i, cmd, Key::M),
+                take(i, Modifiers::NONE, Key::F9),
+                todos_on && take(i, shift, Key::T),
+                take(i, cmd, Key::T),
+                take(i, shift, Key::P),
+                take(i, cmd, Key::P),
+                take(i, cmd, Key::F),
+                take(i, Modifiers::NONE, Key::F11),
+                daily_on && take(i, cmd, Key::D),
+                take(i, Modifiers::NONE, Key::F12),
             )
         });
         if zen {
@@ -1264,7 +1264,6 @@ impl NotesApp {
             }
             self.s.save();
         }
-        // Quick Actions first: a plain Ctrl+P pattern also matches with Shift held.
         if qa {
             self.toggle_quick(quick::QuickKind::Actions);
         } else if qo && self.vault.is_some() {

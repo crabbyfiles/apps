@@ -21,6 +21,7 @@ use rivet_look::icons::IconTheme;
 use rivet_look::live::LiveLook;
 use rivet_look::quick::{QuickEvent, QuickPanel, QuickRow, QuickText, fuzzy_score};
 use rivet_look::search::SearchBox;
+use rivet_look::shortcut::take;
 use rivet_look::status::{Line, Lines};
 use rivet_look::theme::{r_md, r_xs, retro_ink, retro_line};
 use rivet_look::{empty, list, palette, sidebar, toolbar, widgets};
@@ -126,7 +127,7 @@ struct Failed {
     line: String,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Cmd {
     Open,
     First,
@@ -698,7 +699,7 @@ impl DocsApp {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        let (prefs, bar, quit) = ctx.input_mut(|i| (i.consume_key(Modifiers::COMMAND, Key::Comma), i.consume_key(Modifiers::COMMAND, Key::M), i.consume_key(Modifiers::COMMAND, Key::Q)));
+        let (prefs, bar, quit) = ctx.input_mut(|i| (take(i, Modifiers::COMMAND, Key::Comma), take(i, Modifiers::COMMAND, Key::M), take(i, Modifiers::COMMAND, Key::Q)));
         if quit {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
@@ -712,34 +713,13 @@ impl DocsApp {
             return;
         }
         // Esc in an empty find box closes it; with something typed, the box clears it first.
-        if self.find.open && self.find.query.is_empty() && ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+        if self.find.open && self.find.query.is_empty() && ctx.input_mut(|i| take(i, Modifiers::NONE, Key::Escape)) {
             self.find.open = false;
         }
         let typing = ctx.egui_wants_keyboard_input();
         let cmd = Modifiers::COMMAND;
-        let mut run = Vec::new();
-        ctx.input_mut(|i| {
-            let mut key = |m: Modifiers, k: Key, c: Cmd| {
-                if i.consume_key(m, k) {
-                    run.push(c);
-                }
-            };
-            key(cmd, Key::O, Cmd::Open);
-            key(cmd, Key::F, Cmd::Find);
-            key(cmd, Key::P, Cmd::Print);
-            key(cmd, Key::Plus, Cmd::ZoomIn);
-            key(cmd, Key::Equals, Cmd::ZoomIn);
-            key(cmd, Key::Minus, Cmd::ZoomOut);
-            key(cmd, Key::Num0, Cmd::FitWidth);
-            key(cmd, Key::Num1, Cmd::ActualSize);
-            key(cmd, Key::Num2, Cmd::FitPage);
-            key(cmd, Key::R, Cmd::RotateRight);
-            key(cmd | Modifiers::SHIFT, Key::R, Cmd::RotateLeft);
-            key(Modifiers::NONE, Key::F9, Cmd::Sidebar);
-            key(Modifiers::ALT, Key::ArrowLeft, Cmd::Back);
-            key(Modifiers::ALT, Key::Enter, Cmd::Properties);
-        });
-        let quick = ctx.input_mut(|i| i.consume_key(cmd | Modifiers::SHIFT, Key::P));
+        let run = ctx.input_mut(keyed);
+        let quick = ctx.input_mut(|i| take(i, cmd | Modifiers::SHIFT, Key::P));
         if quick {
             self.quick = Some(QuickPanel { query: String::new(), sel: 0, focus: true });
         }
@@ -753,11 +733,11 @@ impl DocsApp {
         if copy && let Some(text) = self.selected_text() {
             ctx.copy_text(text);
         }
-        let all = ctx.input_mut(|i| i.consume_key(cmd, Key::A));
+        let all = ctx.input_mut(|i| take(i, cmd, Key::A));
         if all && let Some(n) = self.doc.as_ref().and_then(|d| d.texts.get(&self.current)).and_then(|t| t.0.as_ref()).map(|t| t.chars.len()).filter(|n| *n > 0) {
             self.selection = Some(Selection { page: self.current, anchor: 0, head: n - 1 });
         }
-        let esc = ctx.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
+        let esc = ctx.input_mut(|i| take(i, Modifiers::NONE, Key::Escape));
         if esc {
             if self.find.open {
                 self.find.open = false;
@@ -765,7 +745,7 @@ impl DocsApp {
                 self.selection = None;
             }
         }
-        let (home, end) = ctx.input_mut(|i| (i.consume_key(cmd, Key::Home) || i.consume_key(Modifiers::NONE, Key::Home), i.consume_key(cmd, Key::End) || i.consume_key(Modifiers::NONE, Key::End)));
+        let (home, end) = ctx.input_mut(|i| (take(i, cmd, Key::Home) || take(i, Modifiers::NONE, Key::Home), take(i, cmd, Key::End) || take(i, Modifiers::NONE, Key::End)));
         if home {
             self.run(Cmd::First);
         }
@@ -1326,8 +1306,8 @@ impl DocsApp {
         let n = sizes.len();
         if !typing && self.quick.is_none() && self.password.is_none() {
             let (down, up, pg_down, pg_up, left, right) = ui.input_mut(|i| {
-                let k = |i: &mut egui::InputState, key| i.consume_key(Modifiers::NONE, key);
-                (k(i, Key::ArrowDown), k(i, Key::ArrowUp), k(i, Key::PageDown) || k(i, Key::Space), k(i, Key::PageUp) || i.consume_key(Modifiers::SHIFT, Key::Space), k(i, Key::ArrowLeft), k(i, Key::ArrowRight))
+                let k = |i: &mut egui::InputState, key| take(i, Modifiers::NONE, key);
+                (k(i, Key::ArrowDown), k(i, Key::ArrowUp), k(i, Key::PageDown) || k(i, Key::Space), k(i, Key::PageUp) || take(i, Modifiers::SHIFT, Key::Space), k(i, Key::ArrowLeft), k(i, Key::ArrowRight))
             });
             let bottom = (lay.size.y - view.y).max(0.0);
             if down {
@@ -1843,5 +1823,50 @@ impl eframe::App for DocsApp {
                 ctx.request_repaint();
             }
         }
+    }
+}
+
+/// The commands this frame's keys ask for. Each key needs exactly its modifiers, so
+/// Ctrl+Shift+P (Quick Actions) isn't Print and Ctrl+Shift+R isn't Rotate Right.
+fn keyed(i: &mut egui::InputState) -> Vec<Cmd> {
+    let cmd = Modifiers::COMMAND;
+    let keys = [
+        (cmd, Key::O, Cmd::Open),
+        (cmd, Key::F, Cmd::Find),
+        (cmd, Key::P, Cmd::Print),
+        (cmd, Key::Plus, Cmd::ZoomIn),
+        (cmd, Key::Equals, Cmd::ZoomIn),
+        (cmd, Key::Minus, Cmd::ZoomOut),
+        (cmd, Key::Num0, Cmd::FitWidth),
+        (cmd, Key::Num1, Cmd::ActualSize),
+        (cmd, Key::Num2, Cmd::FitPage),
+        (cmd, Key::R, Cmd::RotateRight),
+        (cmd | Modifiers::SHIFT, Key::R, Cmd::RotateLeft),
+        (Modifiers::NONE, Key::F9, Cmd::Sidebar),
+        (Modifiers::ALT, Key::ArrowLeft, Cmd::Back),
+        (Modifiers::ALT, Key::Enter, Cmd::Properties),
+    ];
+    keys.into_iter().filter(|(m, k, _)| take(i, *m, *k)).map(|(_, _, c)| c).collect()
+}
+
+#[cfg(test)]
+mod key_tests {
+    use super::*;
+
+    fn press(key: Key, modifiers: Modifiers) -> egui::InputState {
+        let mut i = egui::InputState::default();
+        i.events.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
+        i
+    }
+
+    #[test]
+    fn shifted_keys_are_not_their_plain_ones() {
+        let cs = Modifiers::COMMAND | Modifiers::SHIFT;
+        let mut i = press(Key::P, cs);
+        assert_eq!(keyed(&mut i), [], "Ctrl+Shift+P is Quick Actions, not Print");
+        assert!(take(&mut i, cs, Key::P));
+        assert_eq!(keyed(&mut press(Key::P, Modifiers::COMMAND)), [Cmd::Print]);
+        assert_eq!(keyed(&mut press(Key::R, cs)), [Cmd::RotateLeft]);
+        assert_eq!(keyed(&mut press(Key::R, Modifiers::COMMAND)), [Cmd::RotateRight]);
     }
 }

@@ -34,6 +34,7 @@ pub mod quick;
 pub mod reading;
 pub mod schemes;
 pub mod search;
+pub mod shortcut;
 pub mod sidebar;
 pub mod status;
 pub mod style;

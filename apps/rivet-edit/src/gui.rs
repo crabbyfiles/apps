@@ -957,11 +957,11 @@ impl EditApp {
         let cmd = Modifiers::COMMAND;
         let shift = Modifiers { shift: true, ..Modifiers::COMMAND };
         let alt = Modifiers::ALT;
-        let k = |m: Modifiers, key: Key| KeyboardShortcut::new(m, key);
-        // Shifted ones first: a plain Ctrl+P pattern also matches with Shift held.
-        let new_window = ctx.input_mut(|i| i.consume_shortcut(&k(shift, Key::N)));
+        // Each key needs exactly its modifiers, so Ctrl+Shift+Tab isn't Ctrl+Tab.
+        let take = rivet_look::shortcut::take;
+        let new_window = ctx.input_mut(|i| take(i, shift, Key::N));
         // Git: the panel (Shift+Ctrl+G, as in VS Code), the next and previous change (Alt+F5).
-        let (git, change_back, change) = ctx.input_mut(|i| (i.consume_shortcut(&k(shift, Key::G)), i.consume_shortcut(&k(Modifiers { shift: true, ..alt }, Key::F5)), i.consume_shortcut(&k(alt, Key::F5))));
+        let (git, change_back, change) = ctx.input_mut(|i| (take(i, shift, Key::G), take(i, Modifiers { shift: true, ..alt }, Key::F5), take(i, alt, Key::F5)));
         if git {
             self.show_git();
             ctx.memory_mut(|m| m.request_focus(egui::Id::unique("git-message")));
@@ -971,25 +971,25 @@ impl EditApp {
         }
         let (cmds, files, save_all, save, new, open, close, goto, sidebar, wrap, prefs, menubar, next, bigger, smaller) = ctx.input_mut(|i| {
             (
-                i.consume_shortcut(&k(shift, Key::P)),
-                i.consume_shortcut(&k(cmd, Key::P)),
-                i.consume_shortcut(&k(shift, Key::S)),
-                i.consume_shortcut(&k(cmd, Key::S)),
-                i.consume_shortcut(&k(cmd, Key::N)),
-                i.consume_shortcut(&k(cmd, Key::O)),
-                i.consume_shortcut(&k(cmd, Key::W)),
-                i.consume_shortcut(&k(cmd, Key::G)),
-                i.consume_shortcut(&k(Modifiers::NONE, Key::F9)),
-                i.consume_shortcut(&k(alt, Key::Z)),
-                i.consume_shortcut(&k(cmd, Key::Comma)),
-                i.consume_shortcut(&k(cmd, Key::M)),
-                i.consume_shortcut(&k(cmd, Key::Tab)) || i.consume_shortcut(&k(cmd, Key::PageDown)),
-                i.consume_shortcut(&k(cmd, Key::Equals)) || i.consume_shortcut(&k(cmd, Key::Plus)),
-                i.consume_shortcut(&k(cmd, Key::Minus)),
+                take(i, shift, Key::P),
+                take(i, cmd, Key::P),
+                take(i, shift, Key::S),
+                take(i, cmd, Key::S),
+                take(i, cmd, Key::N),
+                take(i, cmd, Key::O),
+                take(i, cmd, Key::W),
+                take(i, cmd, Key::G),
+                take(i, Modifiers::NONE, Key::F9),
+                take(i, alt, Key::Z),
+                take(i, cmd, Key::Comma),
+                take(i, cmd, Key::M),
+                tab_step(i),
+                take(i, cmd, Key::Equals) || take(i, cmd, Key::Plus),
+                take(i, cmd, Key::Minus),
             )
         });
         // Find (Ctrl+F), replace (Ctrl+H), search the folder (Shift+Ctrl+F), next / previous (F3).
-        let (search, find, replace, f3_back, f3) = ctx.input_mut(|i| (i.consume_shortcut(&k(shift, Key::F)), i.consume_shortcut(&k(cmd, Key::F)), i.consume_shortcut(&k(cmd, Key::H)), i.consume_shortcut(&k(Modifiers::SHIFT, Key::F3)), i.consume_shortcut(&k(Modifiers::NONE, Key::F3))));
+        let (search, find, replace, f3_back, f3) = ctx.input_mut(|i| (take(i, shift, Key::F), take(i, cmd, Key::F), take(i, cmd, Key::H), take(i, Modifiers::SHIFT, Key::F3), take(i, Modifiers::NONE, Key::F3)));
         if search {
             self.open_search();
         } else if (find || replace) && !self.tabs.is_empty() {
@@ -998,7 +998,7 @@ impl EditApp {
         if f3 || f3_back {
             self.find_step(ctx, f3_back);
         }
-        if ctx.input_mut(|i| i.consume_shortcut(&k(cmd, Key::Q))) {
+        if ctx.input_mut(|i| take(i, cmd, Key::Q)) {
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         if cmds {
@@ -1040,8 +1040,8 @@ impl EditApp {
             self.s.show_menubar = !self.s.show_menubar;
             self.s.save();
         }
-        if next && !self.tabs.is_empty() {
-            self.active = (self.active + 1) % self.tabs.len();
+        if next != 0 && !self.tabs.is_empty() {
+            self.active = (self.active + self.tabs.len()).saturating_add_signed(next) % self.tabs.len();
         }
         if bigger || smaller {
             self.s.code_size = (self.s.code_size + if bigger { 1.0 } else { -1.0 }).clamp(8.0, 32.0);
@@ -1213,4 +1213,16 @@ enum Want {
     OpenFolderNewWindow,
     /// Where to save the tab at this index.
     SaveAs(usize),
+}
+
+/// Ctrl+Tab and Ctrl+Page Down: the next tab (1); Ctrl+Shift+Tab: the one before (-1).
+fn tab_step(i: &mut egui::InputState) -> isize {
+    let take = rivet_look::shortcut::take;
+    if take(i, Modifiers::COMMAND | Modifiers::SHIFT, Key::Tab) {
+        -1
+    } else if take(i, Modifiers::COMMAND, Key::Tab) || take(i, Modifiers::COMMAND, Key::PageDown) {
+        1
+    } else {
+        0
+    }
 }

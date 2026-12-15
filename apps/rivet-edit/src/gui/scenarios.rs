@@ -177,3 +177,23 @@ fn extra_cursors_past_the_end_move_back_into_the_text() {
     r.step(vec![Event::Key { key: Key::D, physical_key: None, pressed: true, repeat: false, modifiers: Modifiers::COMMAND }]);
     assert!(r.app.tabs[0].sels.iter().all(|s| s.hi() <= 11), "{:?}", r.app.tabs[0].sels);
 }
+
+#[test]
+fn ctrl_shift_tab_goes_to_the_tab_before() {
+    let mut r = Rig::new("one.txt", "one");
+    let dir = r.path.parent().unwrap().to_path_buf();
+    for name in ["two.txt", "three.txt"] {
+        std::fs::write(dir.join(name), name).unwrap();
+        r.app.open_file(&dir.join(name));
+    }
+    r.step(Vec::new());
+    assert_eq!(r.app.tabs.len(), 3);
+    r.app.active = 1;
+    let tab = |modifiers| Event::Key { key: Key::Tab, physical_key: None, pressed: true, repeat: false, modifiers };
+    r.step(vec![tab(Modifiers::COMMAND | Modifiers::SHIFT)]);
+    assert_eq!(r.app.active, 0, "Ctrl+Shift+Tab goes back");
+    r.step(vec![tab(Modifiers::COMMAND | Modifiers::SHIFT)]);
+    assert_eq!(r.app.active, 2, "and round from the first to the last");
+    r.step(vec![tab(Modifiers::COMMAND)]);
+    assert_eq!(r.app.active, 0, "Ctrl+Tab goes forward");
+}
