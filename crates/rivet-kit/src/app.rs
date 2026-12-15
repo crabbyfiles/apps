@@ -47,6 +47,7 @@ pub fn run(w: &Window, screenshot: Option<PathBuf>, make: impl FnOnce(&eframe::C
         viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions { viewport, persist_window: false, ..Default::default() };
+    crate::gui_libs::require();
     match eframe::run_native(w.title, options, Box::new(|cc| Ok(make(cc, None)))) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {

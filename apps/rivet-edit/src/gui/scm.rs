@@ -237,7 +237,7 @@ impl EditApp {
             .corner_radius(r_button())
             .inner_margin(egui::Margin::symmetric(8, 6))
             .show(ui, |ui| {
-                ui.add(egui::TextEdit::multiline(&mut self.git.message).id(mid).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(fonts::ui_font(13.0)).hint_text(hint.clone()).desired_rows(2).desired_width(f32::INFINITY)).accessible_name(hint);
+                ui.add(egui::TextEdit::multiline(&mut self.git.message).id(mid).frame(egui::Frame::NONE).font(fonts::ui_font(13.0)).hint_text(hint.clone()).desired_rows(2).desired_width(f32::INFINITY)).accessible_name(hint);
             });
         ui.add_space(6.0);
         let staged_n = st.staged().count();

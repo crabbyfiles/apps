@@ -195,6 +195,7 @@ pub fn schedule_frame(state: &mut State) {
 }
 
 pub fn init_winit(event_loop: &EventLoop<'static, State>, state: &mut State) -> Result<(), String> {
+    rivet_kit::gui_libs::ensure_gui_libraries()?;
     let (mut backend, source) = winit::init::<GlesRenderer>().map_err(|e| format!("couldn't open a window: {e}"))?;
     backend.window().set_title("Softcore");
     let mode = Mode { size: backend.window_size(), refresh: 60_000 };

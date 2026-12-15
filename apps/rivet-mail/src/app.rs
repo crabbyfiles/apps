@@ -2340,7 +2340,7 @@ impl MailApp {
                         let small = Vec2::splat(28.0);
                         let w = ui.available_width() - 3.0 * (small.x + ui.spacing().item_spacing.x);
                         let hint = if to.is_empty() { "Reply".to_string() } else { format!("Reply to {to}") };
-                        ui.add(egui::TextEdit::singleline(&mut self.quick).frame(egui::Frame::NONE).desired_width(w).margin(egui::Margin::symmetric(0, 5)).hint_text(hint)).accessible_name("Reply");
+                        ui.add(egui::TextEdit::singleline(&mut self.quick).frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(0, 5))).desired_width(w).hint_text(hint)).accessible_name("Reply");
                         if rivet_look::toolbar::icon_button(ui, icon_or(tex_reply.as_ref(), Glyph::Back), "", "Reply (Ctrl+R)", true, false, true, small).clicked() {
                             act = Some((last, Act::Reply));
                         }

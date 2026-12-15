@@ -243,6 +243,7 @@ fn main() -> ExitCode {
         viewport = viewport.with_icon(icon);
     }
     let options = eframe::NativeOptions { viewport, persist_window: false, ..Default::default() };
+    rivet_kit::gui_libs::require();
     match eframe::run_native("Rivet Bookmarks", options, Box::new(|cc| Ok(Box::new(gui::BookmarksApp::new(cc, None))))) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => fail(format!("couldn't open the window: {e}")),

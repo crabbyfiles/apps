@@ -1,0 +1,1 @@
+- On X11, a computer without libxkbcommon-x11 gets the command that installs it, instead of a crash at start.
