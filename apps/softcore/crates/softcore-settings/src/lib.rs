@@ -597,9 +597,9 @@ Mod+grave toggle-scratchpad
 Mod+O toggle-overview
 Super+Tab switch-windows
 Super+Shift+Tab switch-windows-previous
-Ctrl+Tab switch-app-windows
-Ctrl+Shift+Tab switch-app-windows-previous
 Mod+Shift+grave move-window-to-scratchpad
+Alt+grave switch-app-windows
+Alt+Shift+grave switch-app-windows-previous
 Mod+Page_Down focus-workspace-down
 Mod+Page_Up focus-workspace-up
 Mod+U focus-workspace-down
@@ -690,8 +690,10 @@ mod tests {
         let tab = |keys: &str| c.binds.iter().find(|b| b.shown == keys).map(|b| b.action.clone());
         assert_eq!(tab("Super+Tab"), Some(Action::SwitchWindows { back: false, app: false }));
         assert_eq!(tab("Super+Shift+Tab"), Some(Action::SwitchWindows { back: true, app: false }));
-        assert_eq!(tab("Ctrl+Tab"), Some(Action::SwitchWindows { back: false, app: true }));
-        assert_eq!(tab("Ctrl+Shift+Tab"), Some(Action::SwitchWindows { back: true, app: true }));
+        assert_eq!(tab("Alt+grave"), Some(Action::SwitchWindows { back: false, app: true }));
+        assert_eq!(tab("Alt+Shift+grave"), Some(Action::SwitchWindows { back: true, app: true }));
+        // Ctrl+Tab is the apps' own, for their tabs.
+        assert_eq!(tab("Ctrl+Tab"), None);
     }
 
     #[test]
