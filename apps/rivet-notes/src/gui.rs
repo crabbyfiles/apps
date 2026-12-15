@@ -1188,7 +1188,7 @@ impl NotesApp {
         let daily_on = self.s.daily_notes;
         let todos_on = self.s.super_todos;
         // Each key needs exactly its modifiers: Ctrl+Shift+T is the todo key, never Ctrl+T.
-        let take = rivet_look::shortcut::take;
+        let take = rivet_look::keys::take;
         let alt = Modifiers { alt: true, ..Modifiers::COMMAND };
         let (from_template, insert_template) = ctx.input_mut(|i| (take(i, alt, Key::N), take(i, shift, Key::I)));
         if from_template && self.vault.is_some() {

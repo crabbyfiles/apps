@@ -21,7 +21,7 @@ use rivet_look::icons::IconTheme;
 use rivet_look::live::LiveLook;
 use rivet_look::quick::{QuickEvent, QuickPanel, QuickRow, QuickText, fuzzy_score};
 use rivet_look::search::SearchBox;
-use rivet_look::shortcut::take;
+use rivet_look::keys::take;
 use rivet_look::status::{Line, Lines};
 use rivet_look::theme::{r_md, r_xs, retro_ink, retro_line};
 use rivet_look::{empty, list, palette, sidebar, toolbar, widgets};

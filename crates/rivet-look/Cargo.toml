@@ -15,6 +15,8 @@ app-icons = []
 rivet-mem = { path = "../rivet-mem" }
 rivet-tools = { path = "../rivet-tools" }
 rivet-xdg = { path = "../rivet-xdg", features = ["portal"] }
+# Softcore's bindings, so the Keyboard page can mark keys Softcore takes (keys.rs). No dependencies of its own.
+softcore-settings = { path = "../../apps/softcore/crates/softcore-settings" }
 # "clipboard": every app's copy and paste goes through eframe's clipboard (clip.rs), so every app
 # that uses this crate gets it, even one whose own eframe line leaves it out.
 eframe = { version = "0.37.0", default-features = false, features = ["accesskit", "clipboard"] }
