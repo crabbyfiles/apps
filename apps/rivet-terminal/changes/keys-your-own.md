@@ -2,4 +2,3 @@
 - **Ctrl+Shift+Q closes the window**, as in GNOME Terminal and Konsole. It closed the tab before; Ctrl+Shift+W closes the pane, and the tab with its last pane.
 - **Ctrl+Shift+PgUp and Ctrl+Shift+PgDn move the tab**, as Ctrl+Shift+Comma and Ctrl+Shift+Period do. They scrolled a page before; Shift+PgUp and Shift+PgDn still do.
 - Ctrl+PgUp and Ctrl+PgDn go to the previous and next tab, and Ctrl+Shift+? opens the Keyboard page.
-- On AZERTY, QWERTZ and other layouts, keys follow the letter typed: Ctrl+Shift+A selects everything instead of closing the tab, and Ctrl+Shift+Y no longer zooms the pane.

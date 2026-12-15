@@ -1683,6 +1683,44 @@ mod tests {
         assert!(w.gone && w.allow_close);
     }
 
+    use egui::{Key, Modifiers};
+
+    fn key_event(key: Key, physical: Option<Key>) -> egui::Event {
+        egui::Event::Key { key, physical_key: physical, pressed: true, repeat: false, modifiers: Modifiers::CTRL | Modifiers::SHIFT }
+    }
+
+    fn pressed(events: &mut Vec<egui::Event>) -> Vec<&'static str> {
+        rivet_look::keys::Keymap::new(crate::keys::ALL).take_from(events, Modifiers::NONE, |_| true)
+    }
+
+    #[test]
+    fn typed_letter_wins_over_key_place() {
+        // AZERTY: A sits where Q is on QWERTY. Ctrl+Shift+A is Select All,
+        // not Close Window (Q), which matches by place.
+        let mut events = vec![key_event(Key::A, Some(Key::Q))];
+        assert_eq!(pressed(&mut events), vec!["select_all"]);
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn key_place_is_the_fallback_for_non_latin_layouts() {
+        // A layout whose typed key matches no shortcut (egui reports the
+        // position's letter only as physical_key there) still gets the
+        // shortcut by place.
+        let mut events = vec![key_event(Key::Num0, Some(Key::T))];
+        assert_eq!(pressed(&mut events), vec!["new_tab"]);
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn latin_letter_that_is_no_shortcut_does_not_fall_back_to_place() {
+        // QWERTZ: Y sits where Z is on QWERTY. Ctrl+Shift+Y is no
+        // shortcut, so it must not zoom the pane (Ctrl+Shift+Z) by place.
+        let mut events = vec![key_event(Key::Y, Some(Key::Z))];
+        assert!(pressed(&mut events).is_empty());
+        assert_eq!(events.len(), 1);
+    }
+
     #[test]
     fn panes_whose_program_ended_are_taken_out_without_a_frame() {
         let ends = |id| {
