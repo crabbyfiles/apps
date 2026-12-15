@@ -63,7 +63,8 @@ utilities/rivet-dev install reader                  # into ~/.local/bin and the 
 | --- | --- |
 | Ctrl+O | Open a document |
 | Ctrl+F | Find |
-| Enter, Shift+Enter | Next and previous match |
+| Enter, Shift+Enter | Next and previous match, in the find box |
+| F3, Shift+F3 | Next and previous match |
 | Page Down, Page Up, Space | A screen down or up (a page, in Single Page) |
 | Home, End | First and last page |
 | Left, Right | Previous and next page, when the page fits the width |
@@ -76,6 +77,10 @@ utilities/rivet-dev install reader                  # into ~/.local/bin and the 
 | Ctrl+P | Print |
 | Ctrl+Shift+P | Quick Actions |
 | Alt+Enter | Properties |
+| F11 | Fill the screen |
+| F1, Ctrl+? | Keyboard Shortcuts |
+
+Any key above but Ctrl+C can be changed on the Keyboard page in Preferences.
 
 ## Settings
 
