@@ -13,6 +13,7 @@ use rivet_look::chooser::{Ask, Chooser, Filter};
 use rivet_look::dialog::{self, Answer, Question};
 use rivet_look::glyphs::Glyph;
 use rivet_look::icons::IconTheme;
+use rivet_look::keys::Scope;
 use rivet_look::live::{Choice, LiveLook};
 use rivet_look::status::{self, Line};
 use rivet_look::theme::{r_button, r_md, retro_ink, retro_line};
@@ -21,6 +22,7 @@ use rivet_menu::{AppMenu, Menus, Placement};
 
 use crate::capture;
 use crate::doc::{Doc, Kind, Mark, held};
+use crate::keys;
 use crate::paint::{self, Patches, View};
 use crate::prefs::{Page, Prefs};
 use crate::settings::{self, Settings};
@@ -82,38 +84,90 @@ impl Tool {
         }
     }
 
-    fn key(self) -> Key {
+    /// The action that picks it.
+    fn action(self) -> rivet_look::keys::Action {
         match self {
-            Tool::Select => Key::V,
-            Tool::Crop => Key::C,
-            Tool::Draw(Kind::Arrow) => Key::A,
-            Tool::Draw(Kind::Line) => Key::L,
-            Tool::Draw(Kind::Rect) => Key::R,
-            Tool::Draw(Kind::Ellipse) => Key::O,
-            Tool::Draw(Kind::Pen) => Key::P,
-            Tool::Draw(Kind::Marker) => Key::H,
-            Tool::Draw(Kind::Text) => Key::T,
-            Tool::Draw(Kind::Step) => Key::N,
-            Tool::Draw(Kind::Blur) => Key::B,
+            Tool::Select => keys::TOOL_SELECT,
+            Tool::Crop => keys::TOOL_CROP,
+            Tool::Draw(Kind::Arrow) => keys::TOOL_ARROW,
+            Tool::Draw(Kind::Line) => keys::TOOL_LINE,
+            Tool::Draw(Kind::Rect) => keys::TOOL_BOX,
+            Tool::Draw(Kind::Ellipse) => keys::TOOL_OVAL,
+            Tool::Draw(Kind::Pen) => keys::TOOL_PEN,
+            Tool::Draw(Kind::Marker) => keys::TOOL_HIGHLIGHTER,
+            Tool::Draw(Kind::Text) => keys::TOOL_TEXT,
+            Tool::Draw(Kind::Step) => keys::TOOL_NUMBER,
+            Tool::Draw(Kind::Blur) => keys::TOOL_BLUR,
         }
     }
 
-    /// What it does, for its tooltip.
-    fn tip(self) -> &'static str {
+    /// What it does, for its tooltip; `remove` is the key that removes a mark.
+    fn tip(self, remove: &str) -> String {
         match self {
-            Tool::Select => "Move a mark, or remove it with Delete.",
-            Tool::Crop => "Drag over the part to keep.",
-            Tool::Draw(Kind::Blur) => "Drag over what shouldn't be read.",
-            Tool::Draw(Kind::Text) => "Click, type, then press Enter.",
-            Tool::Draw(Kind::Step) => "Each click places the next number.",
-            Tool::Draw(Kind::Pen | Kind::Marker) => "",
-            Tool::Draw(_) => "Hold Shift to keep it straight or square.",
+            Tool::Select if remove.is_empty() => "Move a mark.".into(),
+            Tool::Select => format!("Move a mark, or remove it with {remove}."),
+            Tool::Crop => "Drag over the part to keep.".into(),
+            Tool::Draw(Kind::Blur) => "Drag over what shouldn't be read.".into(),
+            Tool::Draw(Kind::Text) => "Click, type, then press Enter.".into(),
+            Tool::Draw(Kind::Step) => "Each click places the next number.".into(),
+            Tool::Draw(Kind::Pen | Kind::Marker) => String::new(),
+            Tool::Draw(_) => "Hold Shift to keep it straight or square.".into(),
         }
     }
 
     fn from_name(s: &str) -> Option<Tool> {
         Tool::ALL.into_iter().find(|t| t.name().eq_ignore_ascii_case(s))
     }
+}
+
+/// What a key, a menu row or Quick Actions can ask for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Cmd {
+    TakeScreenshot,
+    Open,
+    Copy,
+    Save,
+    SaveAs,
+    CloseAfterCopying,
+    Quit,
+    Undo,
+    Redo,
+    RemoveMark,
+    UndoCrop,
+    Preferences,
+    ZoomFit,
+    ActualSize,
+    MenuBar,
+    Tool(Tool),
+    QuickActions,
+    KeyboardShortcuts,
+    About,
+}
+
+/// Each action and the command it runs, but the tools' (`Tool::action`).
+const BINDINGS: &[(rivet_look::keys::Action, Cmd)] = &[
+    (keys::TAKE_SCREENSHOT, Cmd::TakeScreenshot),
+    (keys::OPEN, Cmd::Open),
+    (keys::COPY, Cmd::Copy),
+    (keys::SAVE, Cmd::Save),
+    (keys::SAVE_AS, Cmd::SaveAs),
+    (keys::CLOSE_AFTER_COPYING, Cmd::CloseAfterCopying),
+    (keys::QUIT, Cmd::Quit),
+    (keys::UNDO, Cmd::Undo),
+    (keys::REDO, Cmd::Redo),
+    (keys::REMOVE_MARK, Cmd::RemoveMark),
+    (keys::UNDO_CROP, Cmd::UndoCrop),
+    (keys::PREFERENCES, Cmd::Preferences),
+    (keys::ZOOM_FIT, Cmd::ZoomFit),
+    (keys::ACTUAL_SIZE, Cmd::ActualSize),
+    (keys::MENU_BAR, Cmd::MenuBar),
+    (keys::QUICK_ACTIONS, Cmd::QuickActions),
+    (keys::KEYBOARD_SHORTCUTS, Cmd::KeyboardShortcuts),
+    (keys::ABOUT, Cmd::About),
+];
+
+fn cmd_of(id: &str) -> Option<Cmd> {
+    BINDINGS.iter().find(|(a, _)| a.id == id).map(|(_, c)| *c).or_else(|| Tool::ALL.into_iter().find(|t| t.action().id == id).map(Cmd::Tool))
 }
 
 /// What the pointer is in the middle of.
@@ -200,6 +254,8 @@ pub struct SnipApp {
     pan: Vec2,
     patches: Patches,
     prompt: Option<Prompt>,
+    /// Quick Actions (Ctrl+Shift+P), while it's open.
+    quick: Option<rivet_look::quick::QuickPanel>,
     /// The line in the bottom bar: what was just done, or what went wrong, and when it was said.
     line: Option<(Line, f64)>,
     /// Why there is no picture, on the empty window.
@@ -259,6 +315,7 @@ impl SnipApp {
             pan: Vec2::ZERO,
             patches: Patches::default(),
             prompt: None,
+            quick: None,
             line: None,
             trouble: None,
             busy: false,
@@ -601,66 +658,47 @@ impl SnipApp {
         }
     }
 
+    /// The keys, while no text mark, question or Quick Actions has them; the tools' letters
+    /// and Delete only while no text field has the keyboard.
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.typing.is_some() || self.prompt.is_some() || rivet_look::crash::showing(ctx, &crate::CRASH) {
+        if self.typing.is_some() || self.prompt.is_some() || self.quick.is_some() || rivet_look::crash::showing(ctx, &crate::CRASH) {
             return;
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Comma)) {
-            self.open_prefs(Page::Appearance);
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::M)) {
-            self.toggle_menubar();
         }
         if self.appmenu.keys(ctx) {
             return;
         }
-        let shift = Modifiers::COMMAND | Modifiers::SHIFT;
-        let take = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_key(m, k));
-        if take(shift, Key::Z) || take(Modifiers::COMMAND, Key::Y) {
-            self.undo(true);
-        } else if take(Modifiers::COMMAND, Key::Z) {
-            self.undo(false);
-        }
-        if take(shift, Key::S) {
-            self.save(None, true);
-        } else if take(Modifiers::COMMAND, Key::S) {
-            self.save(None, false);
-        }
+        let typing = ctx.egui_wants_keyboard_input();
+        let mut cmds: Vec<Cmd> = self
+            .s
+            .keys
+            .take(ctx, |s| match s {
+                Scope::Window => true,
+                Scope::Browse => !typing,
+                Scope::Text => false,
+            })
+            .into_iter()
+            .filter_map(cmd_of)
+            .collect();
         // Ctrl+C reaches egui as a Copy event, not a key.
-        if ctx.input_mut(|i| {
-            let n = i.events.len();
-            i.events.retain(|e| !matches!(e, egui::Event::Copy));
-            n != i.events.len()
-        }) {
-            self.copy();
+        let copy_on_ctrl_c = rivet_look::keys::Chord::parse("Ctrl+C").is_ok_and(|c| self.s.keys.keys(&keys::COPY).contains(&c));
+        if !typing
+            && ctx.input_mut(|i| {
+                let n = i.events.len();
+                i.events.retain(|e| !matches!(e, egui::Event::Copy));
+                n != i.events.len()
+            })
+            && copy_on_ctrl_c
+            && !cmds.contains(&Cmd::Copy)
+        {
+            cmds.push(Cmd::Copy);
         }
-        if take(Modifiers::COMMAND, Key::O) {
-            self.open();
+        for c in cmds {
+            self.run(ctx, c);
         }
-        if take(Modifiers::COMMAND, Key::Num0) {
-            (self.zoom, self.pan) = (None, Vec2::ZERO);
-        }
-        if take(Modifiers::COMMAND, Key::Num1) {
-            (self.zoom, self.pan) = (Some(1.0), Vec2::ZERO);
-        }
-        if take(Modifiers::COMMAND, Key::Q) || take(Modifiers::COMMAND, Key::W) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        if take(Modifiers::NONE, Key::Delete) || take(Modifiers::NONE, Key::Backspace) {
-            self.remove_selected();
-        }
-        if take(Modifiers::NONE, Key::Escape) {
+        if !typing && ctx.input_mut(|i| rivet_look::keys::take(i, Modifiers::NONE, Key::Escape)) {
             self.selected = None;
             if matches!(self.drag, Drag::Crop { .. }) {
                 self.drag = Drag::None;
-            }
-        }
-        for t in Tool::ALL {
-            if take(Modifiers::NONE, t.key()) {
-                self.tool = t;
-                if t != Tool::Select {
-                    self.selected = None;
-                }
             }
         }
         // A picture pasted or dropped in is opened, unless that would lose marks never copied
@@ -676,6 +714,79 @@ impl SnipApp {
             if let Some(img) = pasted {
                 self.set_picture(ctx, (*img).clone(), None);
             }
+        }
+    }
+
+    /// Does what a key, a menu row or Quick Actions asked.
+    fn run(&mut self, ctx: &egui::Context, cmd: Cmd) {
+        let has = self.doc.is_some();
+        match cmd {
+            Cmd::TakeScreenshot if !self.unsaved() => self.take_another(ctx),
+            Cmd::Open => self.open(),
+            Cmd::Copy => self.copy(),
+            Cmd::Save => self.save(None, false),
+            Cmd::SaveAs => self.save(None, true),
+            Cmd::CloseAfterCopying => {
+                self.s.close_after_copy = !self.s.close_after_copy;
+                self.s.save();
+            }
+            Cmd::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Cmd::Undo => self.undo(false),
+            Cmd::Redo => self.undo(true),
+            Cmd::RemoveMark => self.remove_selected(),
+            Cmd::UndoCrop => self.reset_crop(),
+            Cmd::Preferences => self.open_prefs(Page::Appearance),
+            Cmd::ZoomFit if has => (self.zoom, self.pan) = (None, Vec2::ZERO),
+            Cmd::ActualSize if has => (self.zoom, self.pan) = (Some(1.0), Vec2::ZERO),
+            Cmd::MenuBar => self.toggle_menubar(),
+            Cmd::Tool(t) => {
+                self.stop_typing();
+                self.tool = t;
+                if t != Tool::Select {
+                    self.selected = None;
+                }
+            }
+            Cmd::QuickActions => self.quick = Some(rivet_look::quick::QuickPanel::new()),
+            Cmd::KeyboardShortcuts => self.open_prefs(Page::Keyboard),
+            Cmd::About => self.open_prefs(Page::About),
+            Cmd::TakeScreenshot | Cmd::ZoomFit | Cmd::ActualSize => {}
+        }
+    }
+
+    /// Quick Actions, while it's open: every action, run by its name.
+    fn quick_actions(&mut self, ctx: &egui::Context) {
+        let Some(mut panel) = self.quick.take() else { return };
+        let (bar, close, tool) = (self.s.show_menubar, self.s.close_after_copy, self.tool);
+        let state = |a: &rivet_look::keys::Action| match cmd_of(a.id) {
+            Some(Cmd::MenuBar) => Some(bar),
+            Some(Cmd::CloseAfterCopying) => Some(close),
+            Some(Cmd::Tool(t)) => Some(t == tool),
+            _ => None,
+        };
+        match rivet_look::keys::quick_actions(ctx, &mut panel, &self.s.keys, &[keys::QUICK_ACTIONS.id], state) {
+            Some(rivet_look::keys::Quick::Run(id)) => {
+                if let Some(cmd) = cmd_of(id) {
+                    self.run(ctx, cmd);
+                }
+            }
+            Some(rivet_look::keys::Quick::Close) => {}
+            None => self.quick = Some(panel),
+        }
+    }
+
+    /// A tooltip's words, with the action's key after them when it has one.
+    fn tip(&self, text: &str, a: &rivet_look::keys::Action) -> String {
+        match self.s.keys.shown(a) {
+            k if k.is_empty() => text.to_string(),
+            k => format!("{text} ({k})"),
+        }
+    }
+
+    /// A menu row for an action, with the key it has now.
+    fn item(&mut self, m: &mut Menus, ctx: &egui::Context, a: &rivet_look::keys::Action, enabled: bool) {
+        let Some(cmd) = cmd_of(a.id) else { return };
+        if m.action(&self.s.keys, a, enabled) {
+            self.run(ctx, cmd);
         }
     }
 
@@ -704,71 +815,41 @@ impl SnipApp {
         let has = self.doc.is_some();
         let (can_undo, can_redo) = self.doc.as_ref().map(|d| (d.can_undo(), d.can_redo())).unwrap_or_default();
         m.menu("File", |m| {
-            if m.item("Take a Screenshot", "", !self.unsaved()) {
-                self.take_another(ctx);
-            }
-            if m.item("Open…", "Ctrl+O", true) {
-                self.open();
+            self.item(m, ctx, &keys::TAKE_SCREENSHOT, !self.unsaved());
+            self.item(m, ctx, &keys::OPEN, true);
+            m.separator();
+            self.item(m, ctx, &keys::COPY, has && !self.busy);
+            self.item(m, ctx, &keys::SAVE, has && !self.busy);
+            self.item(m, ctx, &keys::SAVE_AS, has && !self.busy);
+            m.separator();
+            if m.action_check(&self.s.keys, &keys::CLOSE_AFTER_COPYING, self.s.close_after_copy) {
+                self.run(ctx, Cmd::CloseAfterCopying);
             }
             m.separator();
-            if m.item("Copy", "Ctrl+C", has && !self.busy) {
-                self.copy();
-            }
-            if m.item("Save", "Ctrl+S", has && !self.busy) {
-                self.save(None, false);
-            }
-            if m.item("Save As…", "Ctrl+Shift+S", has && !self.busy) {
-                self.save(None, true);
-            }
-            m.separator();
-            if m.check("Close After Copying", "", self.s.close_after_copy) {
-                self.s.close_after_copy = !self.s.close_after_copy;
-                self.s.save();
-            }
-            m.separator();
-            if m.item("Quit", "Ctrl+Q", true) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+            self.item(m, ctx, &keys::QUIT, true);
         });
         m.menu("Edit", |m| {
-            if m.item("Undo", "Ctrl+Z", can_undo) {
-                self.undo(false);
-            }
-            if m.item("Redo", "Ctrl+Shift+Z", can_redo) {
-                self.undo(true);
-            }
-            if m.item("Remove Mark", "Delete", self.selected.is_some()) {
-                self.remove_selected();
-            }
-            if m.item("Undo Crop", "", self.doc.as_ref().is_some_and(|d| d.is_cropped())) {
-                self.reset_crop();
-            }
+            self.item(m, ctx, &keys::UNDO, can_undo);
+            self.item(m, ctx, &keys::REDO, can_redo);
+            self.item(m, ctx, &keys::REMOVE_MARK, self.selected.is_some());
+            self.item(m, ctx, &keys::UNDO_CROP, self.doc.as_ref().is_some_and(|d| d.is_cropped()));
             m.separator();
-            if m.item("Preferences", "Ctrl+,", true) {
-                self.open_prefs(Page::Appearance);
-            }
+            self.item(m, ctx, &keys::PREFERENCES, true);
         });
         m.menu("View", |m| {
-            if m.item("Zoom to Fit", "Ctrl+0", has) {
-                (self.zoom, self.pan) = (None, Vec2::ZERO);
-            }
-            if m.item("Actual Size", "Ctrl+1", has) {
-                (self.zoom, self.pan) = (Some(1.0), Vec2::ZERO);
-            }
+            self.item(m, ctx, &keys::ZOOM_FIT, has);
+            self.item(m, ctx, &keys::ACTUAL_SIZE, has);
             if !m.recording() {
                 m.separator();
-                if m.check("Menu Bar", rivet_menu::bar::SHORTCUT, self.s.show_menubar) {
+                if m.action_check(&self.s.keys, &keys::MENU_BAR, self.s.show_menubar) {
                     self.toggle_menubar();
                 }
             }
         });
         m.menu("Help", |m| {
-            if m.item("Keyboard Shortcuts", "", true) {
-                self.open_prefs(Page::Keyboard);
-            }
-            if m.item("About Rivet Snip", "", true) {
-                self.open_prefs(Page::About);
-            }
+            self.item(m, ctx, &keys::QUICK_ACTIONS, true);
+            self.item(m, ctx, &keys::KEYBOARD_SHORTCUTS, true);
+            self.item(m, ctx, &keys::ABOUT, true);
         });
     }
 
@@ -804,8 +885,9 @@ impl SnipApp {
             ui.spacing_mut().item_spacing.x = 3.0;
             for t in Tool::ALL {
                 let on = self.tool == t && has;
-                let key = t.key().name();
-                let tip = if t.tip().is_empty() { format!("{} ({key})", t.name()) } else { format!("{} ({key}). {}", t.name(), t.tip()) };
+                let named = self.tip(t.name(), &t.action());
+                let what = t.tip(&self.s.keys.shown(&keys::REMOVE_MARK));
+                let tip = if what.is_empty() { named } else { format!("{named}. {what}") };
                 let resp = toolbar::icon_button(ui, toolbar::Icon::None, "", &tip, has, on, true, toolbar::BUTTON);
                 let resp = resp.role(Role::Button, t.name()).toggled(on);
                 let col = if !has {
@@ -840,10 +922,10 @@ impl SnipApp {
                 ui.add_space(toolbar::GROUP_GAP);
             }
             let busy = self.busy;
-            if ui.add_enabled(has && !busy, egui::Button::new("Save").corner_radius(r_button())).on_hover_text("Ctrl+S").clicked() {
+            if ui.add_enabled(has && !busy, egui::Button::new("Save").corner_radius(r_button())).on_hover_text(self.s.keys.shown(&keys::SAVE)).clicked() {
                 self.save(None, false);
             }
-            if ui.add_enabled_ui(has && !busy, |ui| widgets::primary_button(ui, "Copy")).inner.on_hover_text("Ctrl+C").clicked() {
+            if ui.add_enabled_ui(has && !busy, |ui| widgets::primary_button(ui, "Copy")).inner.on_hover_text(self.s.keys.shown(&keys::COPY)).clicked() {
                 self.copy();
             }
             if busy {
@@ -852,9 +934,9 @@ impl SnipApp {
             ui.add_space(6.0);
             let (can_undo, can_redo) = self.doc.as_ref().map(|d| (d.can_undo(), d.can_redo())).unwrap_or_default();
             ui.spacing_mut().item_spacing.x = 3.0;
-            for (redo, can, tip) in [(true, can_redo, "Redo (Ctrl+Shift+Z)"), (false, can_undo, "Undo (Ctrl+Z)")] {
+            for (redo, can, tip) in [(true, can_redo, self.tip("Redo", &keys::REDO)), (false, can_undo, self.tip("Undo", &keys::UNDO))] {
                 let g = if redo { Glyph::Redo } else { Glyph::Undo };
-                if toolbar::icon_button(ui, g, "", tip, can, false, true, toolbar::BUTTON).clicked() {
+                if toolbar::icon_button(ui, g, "", &tip, can, false, true, toolbar::BUTTON).clicked() {
                     self.undo(redo);
                 }
             }
@@ -1433,6 +1515,7 @@ impl eframe::App for SnipApp {
         }
         self.prompts(&ctx);
         self.prefs_window(&ctx);
+        self.quick_actions(&ctx);
         if let Some(shot) = self.shot.as_mut() {
             shot.step(&ctx);
         }
