@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- On X11 without libxkbcommon-x11, the app stops at start with the command that installs it, instead of crashing.
+- Buttons, the color code field and the drop-downs are full size and match the other apps, in Modern and Retro.
+- The harmonies sit in two columns when there's room, the swatches beside them line up, and the color's contrast reads on two lines, so the window fills out evenly.
+
 ## 0.3.0
 
 Rivet Color gets Preferences, so it can finally pick a look for itself.
