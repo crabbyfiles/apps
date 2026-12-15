@@ -3045,7 +3045,8 @@ mod tests {
     fn header_buttons(e: &Editor) -> Vec<Rect> {
         let top = e.body().top();
         let mut r: Vec<Rect> = e.ctx.viewport(|v| v.prev_pass.widgets.layers().flat_map(|(_, w)| w.iter().map(|w| w.rect).collect::<Vec<_>>()).collect());
-        r.retain(|w| (w.width() - 22.0).abs() < 0.5 && w.height() < 26.0 && w.top() > 70.0 && w.bottom() < top);
+        // Buttons, not bars: their height follows the font's, which differs between computers.
+        r.retain(|w| (w.width() - 22.0).abs() < 0.5 && w.height() < 2.0 * w.width() && w.top() > 70.0 && w.bottom() < top);
         r.sort_by(|a, b| a.left().total_cmp(&b.left()));
         r.dedup_by(|a, b| a == b);
         r
@@ -3878,8 +3879,11 @@ mod tests {
         e.app.s.show_properties = true;
         e.screen = egui::vec2(520.0, 700.0);
         e.settle();
-        // Cut short: a clickable stand-in one line tall, not a text box.
-        let cut = widgets(&e, 0.0, 0.0, 0.0, false).into_iter().find(|r| r.width() > 60.0 && r.height() > 22.0 && r.height() < 24.5).expect("no cut-short value");
+        // Cut short: a clickable stand-in one line of the value tall, not a text box, narrower than
+        // the whole value and right of its key. Measured with the fonts in use, as they differ
+        // between computers.
+        let whole = e.ctx.fonts_mut(|f| f.layout_no_wrap(long.into(), rivet_look::fonts::ui_font(13.0), egui::Color32::WHITE).size());
+        let cut = widgets(&e, 0.0, 0.0, 0.0, false).into_iter().filter(|r| r.width() > 60.0 && r.width() < whole.x && (r.height() - (whole.y + 6.0)).abs() < 0.5).max_by(|a, b| a.left().total_cmp(&b.left())).expect("no cut-short value");
         e.click(cut.center(), egui::PointerButton::Primary);
         e.settle();
         key(&mut e, egui::Key::End, egui::Modifiers::NONE);
@@ -3893,8 +3897,10 @@ mod tests {
         let mut e = Editor::new("props-esc", text);
         e.app.s.show_properties = true;
         e.settle();
-        // The value's box: the one wide text box in the block.
-        let status = widgets(&e, 0.0, 0.0, 24.0, true).into_iter().find(|r| r.width() > 300.0).expect("no value box");
+        // The value's box: the one wide text box in the block, one line of the value tall (as tall
+        // as the fonts in use make it, which differs between computers).
+        let tall = (e.ctx.fonts_mut(|f| f.row_height(&rivet_look::fonts::ui_font(13.0))) + 6.0).max(e.ctx.global_style().spacing.interact_size.y);
+        let status = widgets(&e, 0.0, 0.0, tall, true).into_iter().find(|r| r.width() > 300.0).expect("no value box");
         e.click(status.center(), egui::PointerButton::Primary);
         key(&mut e, egui::Key::End, egui::Modifiers::NONE);
         type_text(&mut e, "ed");
