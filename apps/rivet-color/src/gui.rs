@@ -394,7 +394,7 @@ impl ColorApp {
         let v = ui.visuals().clone();
         let w = ui.available_width();
         let retro = rivet_look::style::retro(&ctx);
-        let (r, big) = ui.allocate_exact_size(Vec2::new(w, 150.0), Sense::hover());
+        let (r, big) = ui.allocate_exact_size(Vec2::new(w, 84.0), Sense::hover());
         big.role(Role::Image, format!("Current color {}", self.color.hex()));
         if retro {
             // Retro: a sticker, outlined in ink with a hard shadow, with room left for the shadow.
@@ -406,10 +406,10 @@ impl ColorApp {
         }
         let ink = c32(self.color.ink());
         ui.painter().text(r.left_bottom() + Vec2::new(14.0, -12.0), Align2::LEFT_BOTTOM, self.color.hex(), FontId::monospace(20.0), ink);
-        ui.add_space(10.0);
+        ui.add_space(8.0);
         for f in Format::ALL {
             let text = self.color.format(f);
-            let (row, resp) = ui.allocate_exact_size(Vec2::new(w, 28.0), Sense::click());
+            let (row, resp) = ui.allocate_exact_size(Vec2::new(w, 22.0), Sense::click());
             let resp = resp.role(Role::Button, format!("Copy {} {text}", f.name()));
             if resp.hovered() {
                 ui.painter().rect_filled(row, r_button(), v.widgets.hovered.weak_bg_fill);
@@ -423,12 +423,12 @@ impl ColorApp {
                 self.say(&ctx, format!("Copied {text}"), false);
             }
         }
-        ui.add_space(12.0);
+        ui.add_space(8.0);
         heading(ui, "Contrast", 0);
         for (name, bg) in [("On white", Rgb(255, 255, 255)), ("On black", Rgb(0, 0, 0))] {
             let ratio = self.color.contrast(bg);
-            let (row, rr) = ui.allocate_exact_size(Vec2::new(w, 40.0), Sense::hover());
-            let chip = Rect::from_min_size(row.left_center() - Vec2::new(0.0, 15.0), Vec2::new(40.0, 30.0));
+            let (row, rr) = ui.allocate_exact_size(Vec2::new(w, 34.0), Sense::hover());
+            let chip = Rect::from_min_size(row.left_center() - Vec2::new(0.0, 14.0), Vec2::new(40.0, 28.0));
             ui.painter().rect(chip, r_button(), c32(bg), edge(&v, retro), egui::StrokeKind::Inside);
             ui.painter().text(chip.center(), Align2::CENTER_CENTER, "Aa", ui_font(15.0), c32(self.color));
             ui.painter().text(chip.right_center() + Vec2::new(10.0, -8.0), Align2::LEFT_CENTER, name, ui_font(13.0), v.text_color());
@@ -443,7 +443,7 @@ impl ColorApp {
             ui.painter().text(chip.right_center() + Vec2::new(10.0, 9.0), Align2::LEFT_CENTER, grade, ui_font(12.0), v.weak_text_color());
             ui.painter().text(row.right_center() - Vec2::new(4.0, 0.0), Align2::RIGHT_CENTER, ratio, FontId::monospace(13.0), if good { v.text_color() } else { v.weak_text_color() });
         }
-        ui.add_space(12.0);
+        ui.add_space(8.0);
         heading(ui, "Adjust", 1);
         let [h, s, l] = self.hsl;
         let mut changed = false;
@@ -823,7 +823,7 @@ fn gradient(ui: &mut egui::Ui, name: &str, value: &mut f32, whole: f32, at: impl
     let c = Pos2::new(bar.left() + bar.width() * t, bar.center().y);
     ui.painter().circle(c, 8.0, c32(at(t)), Stroke::new(2.0, Color32::WHITE));
     ui.painter().circle_stroke(c, 9.5, if retro { Stroke::new(1.5, retro_line(&v)) } else { Stroke::new(1.0, Color32::from_black_alpha(140)) });
-    ui.add_space(4.0);
+    ui.add_space(2.0);
     changed
 }
 
