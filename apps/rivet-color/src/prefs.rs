@@ -2,7 +2,7 @@
 //! Keyboard, then About apart at the bottom.
 
 use eframe::egui::{self, Vec2};
-use rivet_look::prefs::{self, card};
+use rivet_look::prefs;
 use rivet_look::windows::WinState;
 
 use crate::gui::ColorApp;
@@ -48,9 +48,6 @@ impl Page {
     }
 }
 
-/// The keys, for the Keyboard page. Keep it in step with `ColorApp::shortcuts` and the menus.
-const KEYS: &[(&str, &str)] = &[("Pick a color from the screen", "P"), ("Copy the color", "Ctrl+C"), ("Show a color code pasted in", "Ctrl+V"), ("Show or hide the menu bar", "Ctrl+M"), ("Preferences", "Ctrl+,"), ("Close", "Ctrl+W or Ctrl+Q")];
-
 /// Whether Preferences is open, on which page, and its window.
 pub struct Prefs {
     pub open: bool,
@@ -80,12 +77,15 @@ impl ColorApp {
         let app_icon = rivet_look::app_icon::texture(ctx, &crate::gui::ICON, 192);
         let palette = self.look.palette().cloned();
         let before = self.s.look;
+        let mut keys_changed = false;
         let mut win = std::mem::replace(&mut self.prefs.win, WinState::new(48, Vec2::ZERO));
         let shown = prefs::show(ctx, &mut win, &tabs, Page::ALL.iter().position(|p| *p == page).unwrap_or(0), page != Page::About, |ui| match page {
             Page::Appearance => {
                 prefs::appearance(ui, palette.as_ref(), &mut self.s.look);
             }
-            Page::Keyboard => card(ui, "Keys", |ui| prefs::keys(ui, "color-keys", KEYS)),
+            Page::Keyboard => {
+                keys_changed = rivet_look::keys::page(ui, "color-keys", &mut self.s.keys, crate::keys::FIXED);
+            }
             Page::About => prefs::about(ui, app_icon.as_ref(), "Rivet Color", env!("CARGO_PKG_VERSION"), "Pick colors from the screen and keep them in palettes"),
         });
         self.prefs.win = win;
@@ -95,7 +95,7 @@ impl ColorApp {
         if !shown.open {
             self.prefs.open = false;
         }
-        if self.s.look != before {
+        if keys_changed || self.s.look != before {
             self.s.save();
         }
     }

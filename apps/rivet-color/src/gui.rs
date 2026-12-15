@@ -11,11 +11,12 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::SystemTime;
 
 use eframe::egui::accesskit::{Action, Role};
-use eframe::egui::{self, Align2, Color32, FontId, Key, Modifiers, Pos2, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, FontId, Key, Pos2, Rect, Sense, Stroke, Vec2};
 use rivet_look::a11y::Access;
 use rivet_look::dialog::{self, Answer, Question};
 use rivet_look::fonts::ui_font;
 use rivet_look::icons::IconTheme;
+use rivet_look::keys::Scope;
 use rivet_look::live::LiveLook;
 use rivet_look::status::{self, Line};
 use rivet_look::theme::{r_button, r_md, r_sm, r_xs, retro_ink, retro_line};
@@ -23,6 +24,7 @@ use rivet_look::{palette, toolbar, widgets};
 use rivet_menu::{AppMenu, Menus, Placement};
 
 use crate::color::{Format, Harmony, Rgb, parse};
+use crate::keys;
 use crate::prefs::{Page, Prefs};
 use crate::settings::Settings;
 use crate::store::{self, Palette};
@@ -62,6 +64,43 @@ enum From {
     Palette(usize),
 }
 
+/// What a key, a menu row or Quick Actions can ask for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Cmd {
+    Pick,
+    Copy,
+    Quit,
+    NewPalette,
+    RenamePalette,
+    DeletePalette,
+    ClearHistory,
+    Preferences,
+    MenuBar,
+    QuickActions,
+    KeyboardShortcuts,
+    About,
+}
+
+/// Each action and the command it runs.
+const BINDINGS: &[(rivet_look::keys::Action, Cmd)] = &[
+    (keys::PICK, Cmd::Pick),
+    (keys::COPY, Cmd::Copy),
+    (keys::QUIT, Cmd::Quit),
+    (keys::NEW_PALETTE, Cmd::NewPalette),
+    (keys::RENAME_PALETTE, Cmd::RenamePalette),
+    (keys::DELETE_PALETTE, Cmd::DeletePalette),
+    (keys::CLEAR_HISTORY, Cmd::ClearHistory),
+    (keys::PREFERENCES, Cmd::Preferences),
+    (keys::MENU_BAR, Cmd::MenuBar),
+    (keys::QUICK_ACTIONS, Cmd::QuickActions),
+    (keys::KEYBOARD_SHORTCUTS, Cmd::KeyboardShortcuts),
+    (keys::ABOUT, Cmd::About),
+];
+
+fn cmd_of(id: &str) -> Option<Cmd> {
+    BINDINGS.iter().find(|(a, _)| a.id == id).map(|(_, c)| *c)
+}
+
 /// Something a swatch asked for, done once the frame's drawing is over.
 enum Do {
     Show(Rgb),
@@ -94,6 +133,8 @@ pub struct ColorApp {
     confirm_clear: bool,
     confirm_delete: bool,
     picking: bool,
+    /// Quick Actions (Ctrl+Shift+P), while it's open.
+    quick: Option<rivet_look::quick::QuickPanel>,
     pub(crate) icons: IconTheme,
     pub(crate) prefs: Prefs,
     appmenu: AppMenu,
@@ -139,6 +180,7 @@ impl ColorApp {
             confirm_clear: false,
             confirm_delete: false,
             picking: false,
+            quick: None,
             icons: IconTheme::new(""),
             prefs: Prefs::new(),
             appmenu: if checking { AppMenu::inert() } else { AppMenu::start() },
@@ -246,22 +288,35 @@ impl ColorApp {
         }
     }
 
+    /// The keys, while no question is up; Pick from Screen, Copy and a pasted code only while no
+    /// text field has the keyboard.
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        if self.confirm_clear || self.confirm_delete || self.renaming.is_some() || rivet_look::crash::showing(ctx, &crate::CRASH) {
+        if self.confirm_clear || self.confirm_delete || self.renaming.is_some() || self.quick.is_some() || rivet_look::crash::showing(ctx, &crate::CRASH) {
             return;
         }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Comma)) {
-            self.open_prefs(Page::Appearance);
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::M)) {
-            self.toggle_menubar();
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Q) || i.consume_key(Modifiers::COMMAND, Key::W)) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        if self.appmenu.keys(ctx) || ctx.egui_wants_keyboard_input() {
+        if self.appmenu.keys(ctx) {
             return;
         }
+        let typing = ctx.egui_wants_keyboard_input();
+        let mut cmds: Vec<Cmd> = self
+            .s
+            .keys
+            .take(ctx, |s| match s {
+                Scope::Window => true,
+                Scope::Browse => !typing,
+                Scope::Text => false,
+            })
+            .into_iter()
+            .filter_map(cmd_of)
+            .collect();
+        if typing {
+            for c in cmds {
+                self.run(ctx, c);
+            }
+            return;
+        }
+        let ctrl_c = rivet_look::keys::Chord::parse("Ctrl+C").ok();
+        let copy_on_ctrl_c = ctrl_c.is_some_and(|c| self.s.keys.keys(&keys::COPY).contains(&c));
         let mut pasted = None;
         let copy = ctx.input(|i| {
             for e in &i.events {
@@ -271,14 +326,65 @@ impl ColorApp {
             }
             i.events.iter().any(|e| matches!(e, egui::Event::Copy))
         });
-        if copy {
-            self.copy(ctx, self.color);
+        if copy && copy_on_ctrl_c && !cmds.contains(&Cmd::Copy) {
+            cmds.push(Cmd::Copy);
         }
         if let Some(c) = pasted {
             self.show(c);
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::P)) {
-            self.pick(ctx);
+        for c in cmds {
+            self.run(ctx, c);
+        }
+    }
+
+    /// Does what a key, a menu row or Quick Actions asked.
+    fn run(&mut self, ctx: &egui::Context, cmd: Cmd) {
+        let chosen = self.chosen < self.palettes.len();
+        match cmd {
+            Cmd::Pick => self.pick(ctx),
+            Cmd::Copy => self.copy(ctx, self.color),
+            Cmd::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Cmd::NewPalette => self.act(ctx, vec![Do::NewPaletteWith(self.color)]),
+            Cmd::RenamePalette if chosen => self.renaming = Some(self.palettes[self.chosen].name.clone()),
+            Cmd::DeletePalette if chosen => self.confirm_delete = true,
+            Cmd::ClearHistory if !self.history.is_empty() => self.confirm_clear = true,
+            Cmd::Preferences => self.open_prefs(Page::Appearance),
+            Cmd::MenuBar => self.toggle_menubar(),
+            Cmd::QuickActions => self.quick = Some(rivet_look::quick::QuickPanel::new()),
+            Cmd::KeyboardShortcuts => self.open_prefs(Page::Keyboard),
+            Cmd::About => self.open_prefs(Page::About),
+            Cmd::RenamePalette | Cmd::DeletePalette | Cmd::ClearHistory => {}
+        }
+    }
+
+    /// Quick Actions, while it's open: every action, run by its name.
+    fn quick_actions(&mut self, ctx: &egui::Context) {
+        let Some(mut panel) = self.quick.take() else { return };
+        let on = self.s.show_menubar;
+        match rivet_look::keys::quick_actions(ctx, &mut panel, &self.s.keys, &[keys::QUICK_ACTIONS.id], |a| (a.id == keys::MENU_BAR.id).then_some(on)) {
+            Some(rivet_look::keys::Quick::Run(id)) => {
+                if let Some(cmd) = cmd_of(id) {
+                    self.run(ctx, cmd);
+                }
+            }
+            Some(rivet_look::keys::Quick::Close) => {}
+            None => self.quick = Some(panel),
+        }
+    }
+
+    /// A tooltip's words, with the action's key after them when it has one.
+    fn tip(&self, text: &str, a: &rivet_look::keys::Action) -> String {
+        match self.s.keys.shown(a) {
+            k if k.is_empty() => text.to_string(),
+            k => format!("{text} ({k})"),
+        }
+    }
+
+    /// A menu row for an action, with the key it has now.
+    fn item(&mut self, m: &mut Menus, ctx: &egui::Context, a: &rivet_look::keys::Action, enabled: bool) {
+        let Some(cmd) = cmd_of(a.id) else { return };
+        if m.action(&self.s.keys, a, enabled) {
+            self.run(ctx, cmd);
         }
     }
 
@@ -291,51 +397,32 @@ impl ColorApp {
     /// on Rivet Shell's panel.
     fn menus(&mut self, m: &mut Menus, ctx: &egui::Context) {
         m.menu("Color", |m| {
-            if m.item("Pick from Screen", "P", !self.picking && self.live()) {
-                self.pick(ctx);
-            }
-            if m.item("Copy", "Ctrl+C", true) {
-                self.copy(ctx, self.color);
-            }
+            self.item(m, ctx, &keys::PICK, !self.picking && self.live());
+            self.item(m, ctx, &keys::COPY, true);
             m.separator();
-            if m.item("Quit", "Ctrl+Q", true) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+            self.item(m, ctx, &keys::QUIT, true);
         });
         m.menu("Edit", |m| {
-            if m.item("New Palette", "", true) {
-                self.act(ctx, vec![Do::NewPaletteWith(self.color)]);
-            }
             let chosen = self.chosen < self.palettes.len();
-            if m.item("Rename Palette…", "", chosen) {
-                self.renaming = Some(self.palettes[self.chosen].name.clone());
-            }
-            if m.item("Delete Palette…", "", chosen) {
-                self.confirm_delete = true;
-            }
+            self.item(m, ctx, &keys::NEW_PALETTE, true);
+            self.item(m, ctx, &keys::RENAME_PALETTE, chosen);
+            self.item(m, ctx, &keys::DELETE_PALETTE, chosen);
             m.separator();
-            if m.item("Clear History…", "", !self.history.is_empty()) {
-                self.confirm_clear = true;
-            }
+            self.item(m, ctx, &keys::CLEAR_HISTORY, !self.history.is_empty());
             m.separator();
-            if m.item("Preferences", "Ctrl+,", true) {
-                self.open_prefs(Page::Appearance);
-            }
+            self.item(m, ctx, &keys::PREFERENCES, true);
         });
         if !m.recording() {
             m.menu("View", |m| {
-                if m.check("Menu Bar", rivet_menu::bar::SHORTCUT, self.s.show_menubar) {
+                if m.action_check(&self.s.keys, &keys::MENU_BAR, self.s.show_menubar) {
                     self.toggle_menubar();
                 }
             });
         }
         m.menu("Help", |m| {
-            if m.item("Keyboard Shortcuts", "", true) {
-                self.open_prefs(Page::Keyboard);
-            }
-            if m.item("About Rivet Color", "", true) {
-                self.open_prefs(Page::About);
-            }
+            self.item(m, ctx, &keys::QUICK_ACTIONS, true);
+            self.item(m, ctx, &keys::KEYBOARD_SHORTCUTS, true);
+            self.item(m, ctx, &keys::ABOUT, true);
         });
     }
 
@@ -344,7 +431,7 @@ impl ColorApp {
         ui.horizontal_centered(|ui| {
             let label = if self.picking { "Picking…" } else { "Pick from Screen" };
             let picking = self.picking;
-            if ui.add_enabled_ui(!picking, |ui| widgets::text_button(ui, label, true, CONTROL)).inner.on_hover_text("Click anywhere on the screen to take its color (P)").clicked() {
+            if ui.add_enabled_ui(!picking, |ui| widgets::text_button(ui, label, true, CONTROL)).inner.on_hover_text(self.tip("Click anywhere on the screen to take its color", &keys::PICK)).clicked() {
                 self.pick(&ctx);
             }
             ui.add_space(toolbar::GROUP_GAP);
@@ -363,7 +450,9 @@ impl ColorApp {
                     rivet_menu::hamburger(ui, "Menu", |m| self.menus(m, &ctx));
                     ui.add_space(toolbar::GROUP_GAP);
                 }
-                if widgets::text_button(ui, "Copy", false, CONTROL).on_hover_text("Ctrl+C").clicked() {
+                let tip = self.s.keys.shown(&keys::COPY);
+                let copy = widgets::text_button(ui, "Copy", false, CONTROL);
+                if (if tip.is_empty() { copy } else { copy.on_hover_text(tip) }).clicked() {
                     self.copy(&ctx, self.color);
                 }
                 let before = self.format;
@@ -964,6 +1053,7 @@ impl eframe::App for ColorApp {
         self.act(&ctx, todo);
         self.questions(&ctx);
         self.prefs_window(&ctx);
+        self.quick_actions(&ctx);
         if let Some(shot) = self.shot.as_mut() {
             shot.step(&ctx);
         }
