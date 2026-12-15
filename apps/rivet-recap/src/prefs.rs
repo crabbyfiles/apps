@@ -237,7 +237,9 @@ impl RecapApp {
             Page::People => self.people_page(ui),
             Page::Appearance => self.appearance_page(ui),
             Page::Privacy => self.privacy_page(ui),
-            Page::Keyboard => card(ui, "Keys", |ui| prefs::keys(ui, "recap-keys", &KEYS)),
+            Page::Keyboard => {
+                rivet_look::keys::page(ui, "recap-keys", &mut self.s.keys, crate::keys::FIXED);
+            }
             Page::About => prefs::about(ui, self.app_icon.as_ref(), "Rivet Recap", env!("CARGO_PKG_VERSION"), "Records meetings on this computer, with notes typed as they happen. Early alpha."),
         }
         if self.s != before {
@@ -577,9 +579,6 @@ impl RecapApp {
         }
     }
 }
-
-/// The keys, for the Keyboard page.
-const KEYS: [(&str, &str); 6] = [("Find a meeting", "Ctrl+P"), ("Rename the meeting shown", "F2"), ("Show or hide the sidebar", "F9"), ("Show or hide the menu bar", "Ctrl+M"), ("Preferences", "Ctrl+,"), ("Close a window", "Esc")];
 
 fn service_name(id: &str) -> &'static str {
     match id {
