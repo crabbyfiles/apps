@@ -12,6 +12,7 @@ use rivet_look::a11y::{self, Access, Role};
 use rivet_look::fonts::ui_font;
 use rivet_look::glyphs::{self as shapes, Glyph};
 use rivet_look::icons::IconTheme;
+use rivet_look::keys::Scope;
 use rivet_look::live::LiveLook;
 use rivet_look::status::{Line, Lines};
 use rivet_look::theme::{r_button, r_lg, r_md, r_sm, r_xs, retro_ink, retro_line};
@@ -24,6 +25,7 @@ use rivet_look::chooser::{self, Chooser, Filter};
 use rivet_xdg::portal::IdleInhibit;
 
 use crate::glyphs;
+use crate::keys;
 use crate::prefs::{Page, Prefs};
 use crate::mpris::{Cmd, Mpris, Now, Status};
 use crate::previews::Previews;
@@ -100,6 +102,8 @@ pub struct PlayApp {
     shot: Option<rivet_kit::Shot>,
     pub(crate) settings: Settings,
     pub(crate) prefs: Prefs,
+    /// Quick Actions (Ctrl+Shift+P).
+    actions: Option<rivet_look::quick::QuickPanel>,
     appmenu: AppMenu,
     queue: Queue,
     positions: Positions,
@@ -292,6 +296,7 @@ impl PlayApp {
             sized_for: None,
             show_queue: false,
             prefs: Prefs::new(),
+            actions: None,
             appmenu: if live { AppMenu::start() } else { AppMenu::inert() },
             icons: IconTheme::new(&rivet_look::icons::detect_system_theme()),
             show_info: false,
@@ -906,131 +911,119 @@ impl PlayApp {
     // ── Keys ─────────────────────────────────────────────────────────────────────
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        let (prefs, bar) = ctx.input_mut(|i| (i.consume_key(Modifiers::COMMAND, Key::Comma), i.consume_key(Modifiers::COMMAND, Key::M)));
-        if prefs {
-            self.open_prefs(Page::default());
-        }
-        if bar {
-            self.toggle_menubar();
-        }
-        if ctx.egui_wants_keyboard_input() || self.prefs.open {
-            return;
-        }
-        let cmd_shift = Modifiers::COMMAND | Modifiers::SHIFT;
-        let mut keys = Vec::new();
-        ctx.input_mut(|i| {
-            // Modified keys first, so plain ones don't take them.
-            for (m, k) in [(cmd_shift, Key::O), (Modifiers::COMMAND, Key::O), (Modifiers::COMMAND, Key::Q), (Modifiers::COMMAND, Key::W), (Modifiers::SHIFT, Key::ArrowLeft), (Modifiers::SHIFT, Key::ArrowRight), (Modifiers::COMMAND, Key::ArrowLeft), (Modifiers::COMMAND, Key::ArrowRight)] {
-                if i.consume_key(m, k) {
-                    keys.push((m, k));
-                }
-            }
-            for k in [
-                Key::Space,
-                Key::K,
-                Key::ArrowLeft,
-                Key::ArrowRight,
-                Key::J,
-                Key::L,
-                Key::ArrowUp,
-                Key::ArrowDown,
-                Key::M,
-                Key::F,
-                Key::Escape,
-                Key::OpenBracket,
-                Key::CloseBracket,
-                Key::Backspace,
-                Key::N,
-                Key::P,
-                Key::PageDown,
-                Key::PageUp,
-                Key::Comma,
-                Key::Period,
-                Key::Home,
-                Key::A,
-                Key::S,
-                Key::Z,
-                Key::X,
-                Key::Q,
-                Key::T,
-                Key::I,
-                Key::Num0,
-                Key::Num1,
-                Key::Num2,
-                Key::Num3,
-                Key::Num4,
-                Key::Num5,
-                Key::Num6,
-                Key::Num7,
-                Key::Num8,
-                Key::Num9,
-            ] {
-                if i.consume_key(Modifiers::NONE, k) {
-                    keys.push((Modifiers::NONE, k));
-                }
-            }
+        let typing = ctx.egui_wants_keyboard_input() || self.prefs.open;
+        let hits = self.settings.keys.take(ctx, |s| match s {
+            Scope::Window => true,
+            Scope::Browse => !typing,
+            Scope::Text => false,
         });
-        if !keys.is_empty() {
+        let mut pressed = !hits.is_empty();
+        for id in hits {
+            self.act(ctx, id);
+        }
+        if !typing {
+            let digits = [Key::Num0, Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9];
+            let (digit, esc) = ctx.input_mut(|i| (digits.iter().position(|d| rivet_look::keys::take(i, Modifiers::NONE, *d)), rivet_look::keys::take(i, Modifiers::NONE, Key::Escape)));
+            let len = self.st.length;
+            if let Some(d) = digit
+                && len > 0.0
+            {
+                self.seek_to(len * d as f64 / 10.0, false);
+            }
+            if esc {
+                if self.fullscreen() {
+                    self.set_fullscreen(false);
+                } else if self.on_top {
+                    self.on_top = false;
+                }
+            }
+            pressed |= digit.is_some() || esc;
+        }
+        if pressed {
             self.active_at = ctx.input(|i| i.time);
         }
-        let len = self.st.length;
-        for (m, k) in keys {
-            match (m == Modifiers::NONE, k) {
-                (false, Key::O) if m == cmd_shift => self.pick(Ask::Folder),
-                (false, Key::O) => self.pick(Ask::File),
-                (false, Key::Q | Key::W) => ctx.send_viewport_cmd(ViewportCommand::Close),
-                (false, Key::ArrowLeft) => self.seek_by(if m == Modifiers::SHIFT { -1.0 } else { -30.0 }),
-                (false, Key::ArrowRight) => self.seek_by(if m == Modifiers::SHIFT { 1.0 } else { 30.0 }),
-                (true, Key::Space | Key::K) => self.toggle_pause(),
-                (true, Key::ArrowLeft) => self.seek_by(-5.0),
-                (true, Key::ArrowRight) => self.seek_by(5.0),
-                (true, Key::J) => self.seek_by(-10.0),
-                (true, Key::L) => self.seek_by(10.0),
-                (true, Key::ArrowUp) => self.set_volume(self.st.volume + 5.0),
-                (true, Key::ArrowDown) => self.set_volume(self.st.volume - 5.0),
-                (true, Key::M) => self.set_muted(!self.st.muted),
-                (true, Key::F) => self.set_fullscreen(!self.fullscreen()),
-                (true, Key::Escape) => {
-                    if self.fullscreen() {
-                        self.set_fullscreen(false);
-                    } else if self.on_top {
-                        self.on_top = false;
-                    }
-                }
-                (true, Key::OpenBracket) => self.step_speed(false),
-                (true, Key::CloseBracket) => self.step_speed(true),
-                (true, Key::Backspace) => self.set_speed(1.0),
-                (true, Key::N | Key::PageDown) => self.next(true),
-                (true, Key::P | Key::PageUp) => self.previous(),
-                (true, Key::Comma) => {
-                    if let Some(p) = &self.player {
-                        let _ = p.command(&["frame-back-step"]);
-                    }
-                }
-                (true, Key::Period) => {
-                    if let Some(p) = &self.player {
-                        let _ = p.command(&["frame-step"]);
-                    }
-                }
-                (true, Key::Home) => self.seek_to(0.0, true),
-                (true, Key::A) => self.cycle_track("audio"),
-                (true, Key::S) => self.cycle_track("sub"),
-                (true, Key::Z) => self.shift_subtitles(-0.1),
-                (true, Key::X) => self.shift_subtitles(0.1),
-                (true, Key::Q) => self.show_queue = !self.show_queue,
-                (true, Key::T) => self.on_top = !self.on_top && self.is_video(),
-                (true, Key::I) => self.show_info = !self.show_info,
-                (true, n) => {
-                    let digit = [Key::Num0, Key::Num1, Key::Num2, Key::Num3, Key::Num4, Key::Num5, Key::Num6, Key::Num7, Key::Num8, Key::Num9].iter().position(|d| *d == n);
-                    if let Some(d) = digit
-                        && len > 0.0
-                    {
-                        self.seek_to(len * d as f64 / 10.0, false);
-                    }
-                }
-                _ => {}
+    }
+
+    /// Do what an action does: from a key, a menu, a button or Quick Actions.
+    fn act(&mut self, ctx: &egui::Context, id: &str) {
+        let frame = |app: &PlayApp, cmd: &str| {
+            if let Some(p) = &app.player {
+                let _ = p.command(&[cmd]);
             }
+        };
+        match id {
+            "open" => self.pick(Ask::File),
+            "open_folder" => self.pick(Ask::Folder),
+            "details" => self.show_info = !self.show_info,
+            "close_window" | "quit" => ctx.send_viewport_cmd(ViewportCommand::Close),
+            "preferences" => self.open_prefs(Page::default()),
+            "play_pause" => self.toggle_pause(),
+            "previous" => self.previous(),
+            "next" => self.next(true),
+            "start_over" => self.seek_to(0.0, true),
+            "slower" => self.step_speed(false),
+            "faster" => self.step_speed(true),
+            "normal_speed" => self.set_speed(1.0),
+            "volume_up" => self.set_volume(self.st.volume + 5.0),
+            "volume_down" => self.set_volume(self.st.volume - 5.0),
+            "mute" => self.set_muted(!self.st.muted),
+            "back_5" => self.seek_by(-5.0),
+            "forward_5" => self.seek_by(5.0),
+            "back_10" => self.seek_by(-10.0),
+            "forward_10" => self.seek_by(10.0),
+            "back_1" => self.seek_by(-1.0),
+            "forward_1" => self.seek_by(1.0),
+            "back_30" => self.seek_by(-30.0),
+            "forward_30" => self.seek_by(30.0),
+            "frame_back" => frame(self, "frame-back-step"),
+            "frame_forward" => frame(self, "frame-step"),
+            "next_audio" => self.cycle_track("audio"),
+            "next_subtitles" => self.cycle_track("sub"),
+            "subtitles_earlier" => self.shift_subtitles(-0.1),
+            "subtitles_later" => self.shift_subtitles(0.1),
+            "queue" => self.show_queue = !self.show_queue,
+            "on_top" => self.on_top = !self.on_top && self.is_video(),
+            "full_screen" => self.set_fullscreen(!self.fullscreen()),
+            "menu_bar" => self.toggle_menubar(),
+            "quick_actions" => self.actions = Some(rivet_look::quick::QuickPanel::new()),
+            "keyboard_shortcuts" => self.open_prefs(Page::Keyboard),
+            "about" => self.open_prefs(Page::About),
+            _ => {}
         }
+    }
+
+    /// Quick Actions: every action, with its keys now.
+    fn actions_panel(&mut self, ctx: &egui::Context) {
+        let Some(mut panel) = self.actions.take() else { return };
+        let (muted, queue, on_top, full, bar, details) = (self.st.muted, self.show_queue, self.on_top, self.fullscreen(), self.settings.show_menubar, self.show_info);
+        let state = |a: &rivet_look::keys::Action| match a.id {
+            "mute" => Some(muted),
+            "queue" => Some(queue),
+            "on_top" => Some(on_top),
+            "full_screen" => Some(full),
+            "menu_bar" => Some(bar),
+            "details" => Some(details),
+            _ => None,
+        };
+        match rivet_look::keys::quick_actions(ctx, &mut panel, &self.settings.keys, &["quick_actions"], state) {
+            Some(rivet_look::keys::Quick::Run(id)) => self.act(ctx, id),
+            Some(rivet_look::keys::Quick::Close) => {}
+            None => self.actions = Some(panel),
+        }
+    }
+
+    /// A tooltip's words, with the action's key now after them when it has one.
+    fn tip(&self, text: &str, a: &rivet_look::keys::Action) -> String {
+        match self.settings.keys.shown(a) {
+            k if k.is_empty() => text.to_string(),
+            k => format!("{text} ({k})"),
+        }
+    }
+
+    /// Two actions' keys, "[ and ]", for a tooltip; empty when neither has one.
+    fn keys_of(&self, a: &rivet_look::keys::Action, b: &rivet_look::keys::Action) -> String {
+        let keys: Vec<String> = [a, b].iter().map(|x| self.settings.keys.shown(x)).filter(|k| !k.is_empty()).collect();
+        keys.join(" and ")
     }
 
     // ── Drawing ──────────────────────────────────────────────────────────────────
@@ -1138,7 +1131,7 @@ impl PlayApp {
         } else {
             Glyph::Volume(2)
         };
-        if glyphs::button(ui, g, 32.0, if self.st.muted { "Unmute (M)" } else { "Mute (M)" }, false, accent).clicked() {
+        if glyphs::button(ui, g, 32.0, &self.tip(if self.st.muted { "Unmute" } else { "Mute" }, &keys::MUTE), false, accent).clicked() {
             self.set_muted(!self.st.muted);
         }
         let mut vol = if self.st.muted { 0.0 } else { self.st.volume };
@@ -1152,7 +1145,7 @@ impl PlayApp {
     fn speed_items(&mut self, m: &mut Menus) {
         let speed = self.st.speed;
         for s in SPEEDS {
-            if m.radio(&speed_text(s), if s == 1.0 { "Backspace" } else { "" }, (s - speed).abs() < 0.001) {
+            if m.radio(&speed_text(s), &if s == 1.0 { self.settings.keys.shown(&keys::NORMAL_SPEED) } else { String::new() }, (s - speed).abs() < 0.001) {
                 self.set_speed(s);
             }
         }
@@ -1174,10 +1167,10 @@ impl PlayApp {
         if m.item("Add Subtitle File…", "", true) {
             self.pick(Ask::Subtitles);
         }
-        if m.item("Earlier", "Z", on) {
+        if m.item("Earlier", &self.settings.keys.shown(&keys::SUBTITLES_EARLIER), on) {
             self.shift_subtitles(-0.1);
         }
-        if m.item("Later", "X", on) {
+        if m.item("Later", &self.settings.keys.shown(&keys::SUBTITLES_LATER), on) {
             self.shift_subtitles(0.1);
         }
         if on {
@@ -1200,10 +1193,13 @@ impl PlayApp {
 
     fn track_menus(&mut self, ui: &mut egui::Ui) {
         let speed = self.st.speed;
-        ui.menu_button(speed_text(speed), |ui| self.speed_items(&mut Menus::popup(ui))).response.accessible_name(format!("Speed, {}", speed_text(speed))).on_hover_text("Speed ([ and ])");
-        ui.menu_button("Subtitles", |ui| self.subtitle_items(&mut Menus::popup(ui))).response.on_hover_text("Subtitles (S)");
+        ui.menu_button(speed_text(speed), |ui| self.speed_items(&mut Menus::popup(ui))).response.accessible_name(format!("Speed, {}", speed_text(speed))).on_hover_text(match self.keys_of(&keys::SLOWER, &keys::FASTER) {
+            k if k.is_empty() => "Speed".to_string(),
+            k => format!("Speed ({k})"),
+        });
+        ui.menu_button("Subtitles", |ui| self.subtitle_items(&mut Menus::popup(ui))).response.on_hover_text(self.tip("Subtitles", &keys::SUBTITLES));
         if self.st.tracks.iter().filter(|t| t.kind == "audio").count() > 1 {
-            ui.menu_button("Audio", |ui| self.audio_items(&mut Menus::popup(ui))).response.on_hover_text("Audio track (A)");
+            ui.menu_button("Audio", |ui| self.audio_items(&mut Menus::popup(ui))).response.on_hover_text(self.tip("Audio track", &keys::AUDIO_TRACK));
         }
     }
 
@@ -1218,40 +1214,37 @@ impl PlayApp {
     /// App Menu.
     fn menus(&mut self, m: &mut Menus, ctx: &egui::Context) {
         let has = self.queue.current().is_some();
+        let run = |this: &mut PlayApp, m: &mut Menus, a: &rivet_look::keys::Action, on: bool| {
+            if m.action(&this.settings.keys, a, on) {
+                this.act(ctx, a.id);
+            }
+        };
+        let check = |this: &mut PlayApp, m: &mut Menus, a: &rivet_look::keys::Action, on: bool| {
+            if m.action_check(&this.settings.keys, a, on) {
+                this.act(ctx, a.id);
+            }
+        };
         m.menu("File", |m| {
-            if m.item("Open File…", "Ctrl+O", true) {
-                self.pick(Ask::File);
-            }
-            if m.item("Open Folder…", "Ctrl+Shift+O", true) {
-                self.pick(Ask::Folder);
-            }
+            run(self, m, &keys::OPEN, true);
+            run(self, m, &keys::OPEN_FOLDER, true);
             m.separator();
-            if m.item("Details", "I", has) {
+            if m.item(keys::DETAILS.label, &self.settings.keys.shown(&keys::DETAILS), has) {
                 self.show_info = true;
             }
             m.separator();
-            if m.item("Quit", "Ctrl+Q", true) {
-                ctx.send_viewport_cmd(ViewportCommand::Close);
-            }
+            run(self, m, &keys::CLOSE_WINDOW, true);
+            run(self, m, &keys::QUIT, true);
         });
         m.menu("Edit", |m| {
-            if m.item("Preferences", "Ctrl+,", true) {
-                self.open_prefs(Page::default());
-            }
+            run(self, m, &keys::PREFERENCES, true);
         });
         m.menu("Playback", |m| {
-            if m.item(if self.playing() { "Pause" } else { "Play" }, "Space", !self.queue.is_empty()) {
+            if m.item(if self.playing() { "Pause" } else { "Play" }, &self.settings.keys.shown(&keys::PLAY_PAUSE), !self.queue.is_empty()) {
                 self.toggle_pause();
             }
-            if m.item("Previous", "P", has) {
-                self.previous();
-            }
-            if m.item("Next", "N", has) {
-                self.next(true);
-            }
-            if m.item("Start Over", "Home", has) {
-                self.seek_to(0.0, true);
-            }
+            run(self, m, &keys::PREVIOUS, has);
+            run(self, m, &keys::NEXT, has);
+            run(self, m, &keys::START_OVER, has);
             m.separator();
             m.menu("Speed", |m| self.speed_items(m));
             m.menu("Repeat", |m| {
@@ -1268,37 +1261,26 @@ impl PlayApp {
             m.separator();
             m.menu("Audio", |m| self.audio_items(m));
             m.menu("Subtitles", |m| self.subtitle_items(m));
-            if m.check("Mute", "M", self.st.muted) {
-                let on = self.st.muted;
-                self.set_muted(!on);
-            }
+            let muted = self.st.muted;
+            check(self, m, &keys::MUTE, muted);
         });
         m.menu("View", |m| {
-            if m.check("Queue", "Q", self.show_queue) {
-                self.show_queue = !self.show_queue;
-            }
-            if m.check("Keep on Top", "T", self.on_top) {
-                self.on_top = !self.on_top && self.is_video();
-            }
-            let full = self.fullscreen();
-            if m.check("Fullscreen", "F", full) {
-                self.set_fullscreen(!full);
-            }
+            let (queue, on_top, full) = (self.show_queue, self.on_top, self.fullscreen());
+            check(self, m, &keys::QUEUE, queue);
+            check(self, m, &keys::ON_TOP, on_top);
+            check(self, m, &keys::FULL_SCREEN, full);
             // On a panel's App Menu the window has no bar to show.
             if !m.recording() {
                 m.separator();
-                if m.check("Show Menu Bar", rivet_menu::bar::SHORTCUT, self.settings.show_menubar) {
-                    self.toggle_menubar();
-                }
+                let bar = self.settings.show_menubar;
+                check(self, m, &keys::MENU_BAR, bar);
             }
+            m.separator();
+            run(self, m, &keys::QUICK_ACTIONS, true);
         });
         m.menu("Help", |m| {
-            if m.item("Keyboard Shortcuts", "", true) {
-                self.open_prefs(Page::Keyboard);
-            }
-            if m.item("About Rivet Cinema", "", true) {
-                self.open_prefs(Page::About);
-            }
+            run(self, m, &keys::KEYBOARD_SHORTCUTS, true);
+            run(self, m, &keys::ABOUT, true);
         });
     }
 
@@ -1308,14 +1290,14 @@ impl PlayApp {
         let hamburger = self.appmenu.placement(self.settings.show_menubar) == Placement::Hamburger;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            if glyphs::button(ui, Glyph::Previous, 36.0, "Previous (P)", false, accent).clicked() {
+            if glyphs::button(ui, Glyph::Previous, 36.0, &self.tip("Previous", &keys::PREVIOUS), false, accent).clicked() {
                 self.previous();
             }
             let playing = self.playing();
-            if glyphs::button(ui, if playing { Glyph::Pause } else { Glyph::Play }, 36.0, if playing { "Pause (Space)" } else { "Play (Space)" }, false, accent).clicked() {
+            if glyphs::button(ui, if playing { Glyph::Pause } else { Glyph::Play }, 36.0, &self.tip(if playing { "Pause" } else { "Play" }, &keys::PLAY_PAUSE), false, accent).clicked() {
                 self.toggle_pause();
             }
-            if glyphs::button(ui, Glyph::Next, 36.0, "Next (N)", false, accent).clicked() {
+            if glyphs::button(ui, Glyph::Next, 36.0, &self.tip("Next", &keys::NEXT), false, accent).clicked() {
                 self.next(true);
             }
             ui.add_space(10.0);
@@ -1325,13 +1307,13 @@ impl PlayApp {
                     rivet_menu::hamburger(ui, "Menu", |m| self.menus(m, &ctx));
                 }
                 let full = self.fullscreen();
-                if glyphs::button(ui, if full { Glyph::Windowed } else { Glyph::Fullscreen }, 36.0, if full { "Leave Fullscreen (F)" } else { "Fullscreen (F)" }, false, accent).clicked() {
+                if glyphs::button(ui, if full { Glyph::Windowed } else { Glyph::Fullscreen }, 36.0, &self.tip(if full { "Leave Fullscreen" } else { "Fullscreen" }, &keys::FULL_SCREEN), false, accent).clicked() {
                     self.set_fullscreen(!full);
                 }
-                if glyphs::button(ui, Glyph::OnTop, 36.0, "Keep on Top in a Small Window (T)", self.on_top, accent).clicked() {
+                if glyphs::button(ui, Glyph::OnTop, 36.0, &self.tip("Keep on Top in a Small Window", &keys::ON_TOP), self.on_top, accent).clicked() {
                     self.on_top = !self.on_top;
                 }
-                if glyphs::button(ui, Glyph::Queue, 36.0, "Queue (Q)", false, accent).toggled(self.show_queue).clicked() {
+                if glyphs::button(ui, Glyph::Queue, 36.0, &self.tip("Queue", &keys::QUEUE), false, accent).toggled(self.show_queue).clicked() {
                     self.show_queue = !self.show_queue;
                 }
                 ui.add_space(6.0);
@@ -1460,13 +1442,13 @@ impl PlayApp {
             if glyphs::button(ui, if r == Repeat::One { Glyph::RepeatOne } else { Glyph::Repeat }, 36.0, tip, r != Repeat::Off, accent).clicked() {
                 self.set_repeat(r.next());
             }
-            if glyphs::button(ui, Glyph::Previous, 36.0, "Previous (P)", false, accent).clicked() {
+            if glyphs::button(ui, Glyph::Previous, 36.0, &self.tip("Previous", &keys::PREVIOUS), false, accent).clicked() {
                 self.previous();
             }
             if glyphs::big_button(ui, self.playing(), 56.0, accent).clicked() {
                 self.toggle_pause();
             }
-            if glyphs::button(ui, Glyph::Next, 36.0, "Next (N)", false, accent).clicked() {
+            if glyphs::button(ui, Glyph::Next, 36.0, &self.tip("Next", &keys::NEXT), false, accent).clicked() {
                 self.next(true);
             }
             let on = self.queue.shuffled();
@@ -1807,6 +1789,7 @@ impl eframe::App for PlayApp {
             let files = std::mem::take(&mut self.waiting);
             self.open(files, true);
         }
+        self.look.set_fonts(&ctx, "", "", "");
         self.look.set_style(self.settings.look.style);
         let choice = self.settings.look.choice();
         self.look.frame(&ctx, &choice, live);
@@ -1820,6 +1803,7 @@ impl eframe::App for PlayApp {
             self.chosen(ask, paths);
         }
         self.shortcuts(&ctx);
+        self.actions_panel(&ctx);
         let v = ctx.global_style().visuals.clone();
         let view = self.view();
         let placement = appmenu.placement(self.settings.show_menubar);

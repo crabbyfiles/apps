@@ -4,6 +4,7 @@
 
 mod glyphs;
 mod gui;
+mod keys;
 mod mpris;
 mod prefs;
 mod previews;

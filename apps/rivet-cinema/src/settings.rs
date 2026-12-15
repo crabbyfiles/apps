@@ -27,6 +27,8 @@ pub struct Settings {
     pub look: Appearance,
     /// The in-window menu bar; off by default, so the controls' menu button holds the menus.
     pub show_menubar: bool,
+    /// The keys, with the person's own (`keys.ID=` lines).
+    pub keys: rivet_look::keys::Keymap,
     /// The file as it was read, so keys this version doesn't know are written back unchanged.
     pub(crate) file: rivet_xdg::settings::Settings,
 }
@@ -60,6 +62,7 @@ impl Settings {
             shuffle: file.flag("shuffle", false),
             look: Appearance::load(&file),
             show_menubar: rivet_menu::bar::shown(file.get(rivet_menu::bar::KEY), PROGRAM),
+            keys: rivet_look::keys::Keymap::load(crate::keys::ALL, &file),
             file,
         }
     }
@@ -76,6 +79,7 @@ impl Settings {
         self.file.set("shuffle", self.shuffle);
         self.look.store(&mut self.file);
         self.file.set(rivet_menu::bar::KEY, self.show_menubar);
+        self.keys.store(&mut self.file);
     }
 
     /// The file as it is written, keys this version doesn't know included.
