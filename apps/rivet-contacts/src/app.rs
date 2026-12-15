@@ -17,6 +17,7 @@ use rivet_look::dialog::{self, Answer, Question};
 use rivet_look::fonts::ui_font;
 use rivet_look::glyphs::Glyph;
 use rivet_look::icons::IconTheme;
+use rivet_look::keys::Scope;
 use rivet_look::list::{self, Lead};
 use rivet_look::live::LiveLook;
 use rivet_look::status::{self, Line};
@@ -26,6 +27,7 @@ use rivet_look::windows::{self, WinState};
 use rivet_look::{empty, sidebar, widgets};
 use rivet_menu::{AppMenu, Menus, Placement};
 
+use crate::keys;
 use crate::prefs::{Page, Prefs};
 use crate::settings::Settings;
 
@@ -110,6 +112,53 @@ struct AccountDraft {
     removing: Option<(String, String)>,
 }
 
+/// What a key, a menu row or Quick Actions can ask for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Cmd {
+    NewContact,
+    NewBook,
+    NewGroup,
+    Import,
+    Export,
+    Quit,
+    FindDuplicates,
+    Preferences,
+    Accounts,
+    SyncNow,
+    Sidebar,
+    MenuBar,
+    Next,
+    Previous,
+    QuickActions,
+    KeyboardShortcuts,
+    About,
+}
+
+/// Each action and the command it runs.
+const BINDINGS: &[(rivet_look::keys::Action, Cmd)] = &[
+    (keys::NEW_CONTACT, Cmd::NewContact),
+    (keys::NEW_BOOK, Cmd::NewBook),
+    (keys::NEW_GROUP, Cmd::NewGroup),
+    (keys::IMPORT, Cmd::Import),
+    (keys::EXPORT, Cmd::Export),
+    (keys::QUIT, Cmd::Quit),
+    (keys::FIND_DUPLICATES, Cmd::FindDuplicates),
+    (keys::PREFERENCES, Cmd::Preferences),
+    (keys::ACCOUNTS, Cmd::Accounts),
+    (keys::SYNC_NOW, Cmd::SyncNow),
+    (keys::SIDEBAR, Cmd::Sidebar),
+    (keys::MENU_BAR, Cmd::MenuBar),
+    (keys::NEXT, Cmd::Next),
+    (keys::PREVIOUS, Cmd::Previous),
+    (keys::QUICK_ACTIONS, Cmd::QuickActions),
+    (keys::KEYBOARD_SHORTCUTS, Cmd::KeyboardShortcuts),
+    (keys::ABOUT, Cmd::About),
+];
+
+fn cmd_of(id: &str) -> Option<Cmd> {
+    BINDINGS.iter().find(|(a, _)| a.id == id).map(|(_, c)| *c)
+}
+
 pub struct ContactsApp {
     pub look: LiveLook,
     pub s: Settings,
@@ -134,7 +183,7 @@ pub struct ContactsApp {
     chooser: Chooser<Want>,
     photos: HashMap<String, egui::TextureHandle>,
     shot: Option<rivet_kit::Shot>,
-    checking: bool,
+    pub(crate) checking: bool,
     jump: Option<char>,
     ctx: egui::Context,
     lines: status::Lines,
@@ -151,6 +200,8 @@ pub struct ContactsApp {
     sync_asked: bool,
     account: Option<AccountDraft>,
     account_win: WinState,
+    /// Quick Actions (Ctrl+Shift+P), while it's open.
+    quick: Option<rivet_look::quick::QuickPanel>,
 }
 
 impl ContactsApp {
@@ -205,6 +256,7 @@ impl ContactsApp {
             sync_asked: false,
             account: None,
             account_win: WinState::new(6, Vec2::new(420.0, 440.0)),
+            quick: None,
         };
         if checking && !empty && std::env::var_os("RIVET_CONTACTS_SELECT").is_some() {
             app.select_named("Ada Okonkwo");
@@ -307,61 +359,105 @@ impl ContactsApp {
     /// on Rivet Shell's panel.
     fn menus(&mut self, m: &mut Menus, ctx: &egui::Context) {
         m.menu("File", |m| {
-            if m.item("New Contact", "Ctrl+N", true) {
-                self.new_contact();
-            }
-            if m.item("New Address Book", "", true) {
-                self.new_book();
-            }
-            if m.item("New Group", "", true) {
-                self.group_new = Some(String::new());
-            }
+            self.item(m, ctx, &keys::NEW_CONTACT, true);
+            self.item(m, ctx, &keys::NEW_BOOK, true);
+            self.item(m, ctx, &keys::NEW_GROUP, true);
             m.separator();
-            if m.item("Import Contacts…", "", true) {
-                self.ask_import();
-            }
-            if m.item("Export Contacts…", "", !self.store.books.is_empty()) {
-                self.chooser.ask(Want::Export, Ask::save("Export Contacts", "contacts.vcf"));
-            }
+            self.item(m, ctx, &keys::IMPORT, true);
+            self.item(m, ctx, &keys::EXPORT, !self.store.books.is_empty());
             m.separator();
-            if m.item("Quit", "Ctrl+Q", true) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+            self.item(m, ctx, &keys::QUIT, true);
         });
         m.menu("Edit", |m| {
-            if m.item("Find Duplicates", "", true) {
-                self.find_duplicates();
-            }
+            self.item(m, ctx, &keys::FIND_DUPLICATES, true);
             m.separator();
-            if m.item("Preferences", "Ctrl+,", true) {
-                self.open_prefs(Page::Appearance);
-            }
+            self.item(m, ctx, &keys::PREFERENCES, true);
         });
         m.menu("Accounts", |m| {
-            if m.item("Accounts…", "", true) {
-                self.account = Some(AccountDraft::default());
-            }
-            if m.item("Sync Now", "", self.job.is_none() && rivet_card::sync::any_linked(&self.store.root)) {
-                self.sync_asked = true;
-                self.start_sync();
-            }
+            self.item(m, ctx, &keys::ACCOUNTS, true);
+            self.item(m, ctx, &keys::SYNC_NOW, self.can_sync());
         });
         m.menu("View", |m| {
-            if m.check("Sidebar", "", self.s.show_sidebar) {
+            if m.action_check(&self.s.keys, &keys::SIDEBAR, self.s.show_sidebar) {
                 self.toggle_sidebar();
             }
-            if !m.recording() && m.check("Menu Bar", rivet_menu::bar::SHORTCUT, self.s.show_menubar) {
+            if !m.recording() && m.action_check(&self.s.keys, &keys::MENU_BAR, self.s.show_menubar) {
                 self.toggle_menubar();
             }
         });
         m.menu("Help", |m| {
-            if m.item("Keyboard Shortcuts", "", true) {
-                self.open_prefs(Page::Keyboard);
-            }
-            if m.item("About Rivet Contacts", "", true) {
-                self.open_prefs(Page::About);
-            }
+            self.item(m, ctx, &keys::QUICK_ACTIONS, true);
+            self.item(m, ctx, &keys::KEYBOARD_SHORTCUTS, true);
+            self.item(m, ctx, &keys::ABOUT, true);
         });
+    }
+
+    /// A tooltip's words, with the action's key after them when it has one.
+    fn tip(&self, text: &str, a: &rivet_look::keys::Action) -> String {
+        match self.s.keys.shown(a) {
+            k if k.is_empty() => text.to_string(),
+            k => format!("{text} ({k})"),
+        }
+    }
+
+    /// Whether Sync Now can start.
+    fn can_sync(&self) -> bool {
+        self.job.is_none() && rivet_card::sync::any_linked(&self.store.root)
+    }
+
+    /// A menu row for an action, with the key it has now.
+    fn item(&mut self, m: &mut Menus, ctx: &egui::Context, a: &rivet_look::keys::Action, enabled: bool) {
+        let Some(cmd) = cmd_of(a.id) else { return };
+        if m.action(&self.s.keys, a, enabled) {
+            self.run(ctx, cmd);
+        }
+    }
+
+    /// Does what a key, a menu row or Quick Actions asked.
+    fn run(&mut self, ctx: &egui::Context, cmd: Cmd) {
+        match cmd {
+            Cmd::NewContact if self.editor.is_none() => self.new_contact(),
+            Cmd::NewBook => self.new_book(),
+            Cmd::NewGroup => self.group_new = Some(String::new()),
+            Cmd::Import => self.ask_import(),
+            Cmd::Export if !self.store.books.is_empty() => self.chooser.ask(Want::Export, Ask::save("Export Contacts", "contacts.vcf")),
+            Cmd::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Cmd::FindDuplicates => self.find_duplicates(),
+            Cmd::Preferences => self.open_prefs(Page::Appearance),
+            Cmd::Accounts => self.account = Some(AccountDraft::default()),
+            Cmd::SyncNow if self.can_sync() => {
+                self.sync_asked = true;
+                self.start_sync();
+            }
+            Cmd::Sidebar => self.toggle_sidebar(),
+            Cmd::MenuBar => self.toggle_menubar(),
+            Cmd::Next => self.move_selection(true),
+            Cmd::Previous => self.move_selection(false),
+            Cmd::QuickActions => self.quick = Some(rivet_look::quick::QuickPanel::new()),
+            Cmd::KeyboardShortcuts => self.open_prefs(Page::Keyboard),
+            Cmd::About => self.open_prefs(Page::About),
+            Cmd::NewContact | Cmd::Export | Cmd::SyncNow => {}
+        }
+    }
+
+    /// Quick Actions, while it's open: every action, run by its name.
+    fn quick_actions(&mut self, ctx: &egui::Context) {
+        let Some(mut panel) = self.quick.take() else { return };
+        let (bar, side) = (self.s.show_menubar, self.s.show_sidebar);
+        let state = |a: &rivet_look::keys::Action| match cmd_of(a.id) {
+            Some(Cmd::MenuBar) => Some(bar),
+            Some(Cmd::Sidebar) => Some(side),
+            _ => None,
+        };
+        match rivet_look::keys::quick_actions(ctx, &mut panel, &self.s.keys, &[keys::QUICK_ACTIONS.id], state) {
+            Some(rivet_look::keys::Quick::Run(id)) => {
+                if let Some(cmd) = cmd_of(id) {
+                    self.run(ctx, cmd);
+                }
+            }
+            Some(rivet_look::keys::Quick::Close) => {}
+            None => self.quick = Some(panel),
+        }
     }
 }
 
@@ -452,6 +548,7 @@ impl eframe::App for ContactsApp {
         self.merge_window(&ctx);
         self.delete_windows(&ctx);
         self.prefs_window(&ctx);
+        self.quick_actions(&ctx);
         if let Some(shot) = self.shot.as_mut() {
             shot.step(&ctx);
         }
@@ -554,20 +651,11 @@ impl ContactsApp {
         self.job = Some(rx);
     }
 
+    /// The keys, while no question, Preferences or Quick Actions is up; Next and Previous only
+    /// while no text field has the keyboard.
     fn keys(&mut self, ctx: &egui::Context) {
-        if self.asking() || self.prefs.open {
+        if self.asking() || self.prefs.open || self.quick.is_some() {
             return;
-        }
-        let cmd = egui::Modifiers::COMMAND;
-        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::Comma)) {
-            self.open_prefs(Page::Appearance);
-            return;
-        }
-        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::M)) {
-            self.toggle_menubar();
-        }
-        if ctx.input_mut(|i| i.consume_key(cmd, egui::Key::Q)) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
         let typing = ctx.memory(|m| m.focused().is_some());
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -579,15 +667,13 @@ impl ContactsApp {
                 self.opened = false;
             }
         }
-        if typing {
-            return;
-        }
-        if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::N)) {
-            self.new_contact();
-        }
-        if ctx.input(|i| i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::J) || i.key_pressed(egui::Key::ArrowUp) || i.key_pressed(egui::Key::K)) {
-            let down = ctx.input(|i| i.key_pressed(egui::Key::ArrowDown) || i.key_pressed(egui::Key::J));
-            self.move_selection(down);
+        let hits = self.s.keys.take(ctx, |s| match s {
+            Scope::Window => true,
+            Scope::Browse => !typing,
+            Scope::Text => false,
+        });
+        for cmd in hits.into_iter().filter_map(cmd_of) {
+            self.run(ctx, cmd);
         }
     }
 
@@ -625,7 +711,7 @@ impl ContactsApp {
             }
             ui.add_space(GROUP_GAP - SPACING);
             let t = self.icon(&ctx, "list-add-symbolic");
-            if toolbar::icon_button(ui, icon_or(t.as_ref(), Glyph::Add), "", "New contact (Ctrl+N)", true, false, true, BUTTON).clicked() {
+            if toolbar::icon_button(ui, icon_or(t.as_ref(), Glyph::Add), "", &self.tip("New contact", &keys::NEW_CONTACT), true, false, true, BUTTON).clicked() {
                 self.new_contact();
             }
             ui.add_space(8.0);
