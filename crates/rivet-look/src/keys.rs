@@ -247,7 +247,7 @@ pub fn parse_list(text: &str) -> Result<Vec<Chord>, ParseError> {
     for piece in text.split(", ") {
         let piece = piece.trim();
         // "Ctrl+, Ctrl+P": the comma that ended the first press was its key.
-        let one = if piece.ends_with('+') && !piece.ends_with("++") { format!("{piece},") } else { piece.to_string() };
+        let one = if piece.ends_with('+') && !piece.ends_with("++") && piece != "+" { format!("{piece},") } else { piece.to_string() };
         if one.is_empty() {
             continue;
         }
