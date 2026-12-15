@@ -9,7 +9,7 @@ mod quick;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use eframe::egui::{self, Align2, Color32, Key, Modifiers, Pos2, Rect, Sense, Stroke, Vec2};
+use eframe::egui::{self, Align2, Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use rivet_look::a11y::{Access, Role};
 use rivet_look::glyphs::Glyph;
 use rivet_look::icons::{self, IconTheme};
@@ -767,85 +767,11 @@ impl TermApp {
 
     // ---------------------------------------------------------------- keys
 
-    /// Ctrl+Shift+`key` (by the letter typed or the key's place, so any keyboard layout works).
-    fn take(ctx: &egui::Context, mods: Modifiers, keys: &[Key]) -> bool {
-        ctx.input_mut(|i| {
-            let at = i.events.iter().position(|e| match e {
-                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => {
-                    let m = Modifiers { command: false, mac_cmd: false, ..*modifiers };
-                    let want = Modifiers { command: false, mac_cmd: false, ..mods };
-                    m == want && (keys.contains(key) || physical_key.is_some_and(|p| keys.contains(&p)))
-                }
-                _ => false,
-            });
-            if let Some(k) = at {
-                i.events.remove(k);
-                true
-            } else {
-                false
-            }
-        })
-    }
-
     fn shortcuts(&mut self, ctx: &egui::Context) {
         if self.w.quick.is_some() || self.w.prompt.is_some() {
             return;
         }
-        let cs = Modifiers::CTRL | Modifiers::SHIFT;
-        let c = Modifiers::CTRL;
-        let sh = Modifiers::SHIFT;
-        type Act = fn(&mut TermApp);
-        let table: &[(Modifiers, &[Key], Act)] = &[
-            (cs, &[Key::T], |a| a.new_tab(a.here())),
-            (cs, &[Key::Q], |a| a.close_tab(a.w.active, false)),
-            (cs, &[Key::N], |a| a.new_window()),
-            (cs, &[Key::Enter], |a| a.split()),
-            (cs, &[Key::W], |a| a.close_pane(a.w.active, a.w.tabs.get(a.w.active).map(|t| t.focus).unwrap_or(0), false)),
-            (cs, &[Key::CloseBracket, Key::CloseCurlyBracket], |a| a.focus_pane(1)),
-            (cs, &[Key::OpenBracket, Key::OpenCurlyBracket], |a| a.focus_pane(-1)),
-            (cs, &[Key::L], |a| a.next_layout()),
-            (cs, &[Key::Z], |a| a.toggle_zoom()),
-            (cs, &[Key::ArrowRight], |a| a.go_tab(1)),
-            (cs, &[Key::ArrowLeft], |a| a.go_tab(-1)),
-            (cs, &[Key::Tab], |a| a.go_tab(-1)),
-            (c, &[Key::Tab], |a| a.go_tab(1)),
-            (cs, &[Key::Period], |a| a.move_tab(1)),
-            (cs, &[Key::Comma], |a| a.move_tab(-1)),
-            (cs | Modifiers::ALT, &[Key::Period], |a| a.move_pane(1)),
-            (cs | Modifiers::ALT, &[Key::Comma], |a| a.move_pane(-1)),
-            (cs, &[Key::C], |a| a.copy()),
-            (cs, &[Key::V], |a| a.paste()),
-            (sh, &[Key::Insert], |a| a.paste()),
-            (cs, &[Key::Equals, Key::Plus], |a| a.zoom = (a.zoom + 1.0).min(30.0)),
-            (cs, &[Key::Minus], |a| a.zoom = (a.zoom - 1.0).max(-10.0)),
-            (cs, &[Key::Backspace], |a| a.zoom = 0.0),
-            (cs, &[Key::ArrowUp], |a| a.scroll(view::Scroll::Delta(1))),
-            (cs, &[Key::ArrowDown], |a| a.scroll(view::Scroll::Delta(-1))),
-            (cs, &[Key::PageUp], |a| a.scroll(view::Scroll::PageUp)),
-            (cs, &[Key::PageDown], |a| a.scroll(view::Scroll::PageDown)),
-            (sh, &[Key::PageUp], |a| a.scroll(view::Scroll::PageUp)),
-            (sh, &[Key::PageDown], |a| a.scroll(view::Scroll::PageDown)),
-            (cs, &[Key::Home], |a| a.scroll(view::Scroll::Top)),
-            (cs, &[Key::End], |a| a.scroll(view::Scroll::Bottom)),
-            (cs, &[Key::F], |a| a.open_find()),
-            (cs, &[Key::K], |a| a.clear_scrollback()),
-            (cs, &[Key::A], |a| a.select_all()),
-            (cs, &[Key::P], |a| a.open_quick(quick::QuickKind::Commands)),
-            (cs, &[Key::M], |a| {
-                a.s.show_menubar = !a.s.show_menubar;
-                a.s.save();
-            }),
-            (c, &[Key::Comma], |a| a.w.prefs_open = !a.w.prefs_open),
-            (cs, &[Key::F11], |a| {
-                let full = a.ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
-                a.ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
-            }),
-        ];
-        for (m, keys, act) in table {
-            if Self::take(ctx, *m, keys) {
-                act(self);
-            }
-        }
+        self.key_presses(ctx);
     }
 
     fn scroll(&mut self, s: view::Scroll) {
@@ -963,58 +889,58 @@ impl TermApp {
     pub(crate) fn menus(&mut self, m: &mut rivet_menu::Menus, ctx: &egui::Context) {
         let has_sel = self.focused().and_then(view::selection_text).is_some();
         m.menu("File", |m| {
-            if m.item("New Tab", "Ctrl+Shift+T", true) {
+            if m.item("New Tab", &self.s.keys.shown(&crate::keys::NEW_TAB), true) {
                 let h = self.here();
                 self.new_tab(h);
             }
-            if m.item("New Pane", "Ctrl+Shift+Enter", true) {
+            if m.item("New Pane", &self.s.keys.shown(&crate::keys::NEW_PANE), true) {
                 self.split();
             }
-            if m.item("New Window", "Ctrl+Shift+N", true) {
+            if m.item("New Window", &self.s.keys.shown(&crate::keys::NEW_WINDOW), true) {
                 self.new_window();
             }
             m.separator();
             self.move_menu(m);
             m.separator();
-            if m.item("Close Pane", "Ctrl+Shift+W", true) {
+            if m.item("Close Pane", &self.s.keys.shown(&crate::keys::CLOSE_PANE), true) {
                 let f = self.w.tabs.get(self.w.active).map(|t| t.focus).unwrap_or(0);
                 self.close_pane(self.w.active, f, false);
             }
-            if m.item("Close Tab", "Ctrl+Shift+Q", true) {
+            if m.item("Close Tab", &self.s.keys.shown(&crate::keys::CLOSE_TAB), true) {
                 self.close_tab(self.w.active, false);
             }
-            if m.item("Close Window", "", true) {
+            if m.item("Close Window", &self.s.keys.shown(&crate::keys::CLOSE_WINDOW), true) {
                 ctx.send_viewport_cmd(egui::ViewportCommand::Close);
             }
             m.separator();
-            if m.item("Quit", "", true) {
+            if m.item("Quit", &self.s.keys.shown(&crate::keys::QUIT), true) {
                 self.quit(false);
             }
         });
         m.menu("Edit", |m| {
-            if m.item("Copy", "Ctrl+Shift+C", has_sel) {
+            if m.item("Copy", &self.s.keys.shown(&crate::keys::COPY), has_sel) {
                 self.copy();
             }
-            if m.item("Paste", "Ctrl+Shift+V", true) {
+            if m.item("Paste", &self.s.keys.shown(&crate::keys::PASTE), true) {
                 self.paste();
             }
-            if m.item("Select All", "Ctrl+Shift+A", true) {
+            if m.item("Select All", &self.s.keys.shown(&crate::keys::SELECT_ALL), true) {
                 self.select_all();
             }
             m.separator();
-            if m.item("Find…", "Ctrl+Shift+F", true) {
+            if m.item("Find…", &self.s.keys.shown(&crate::keys::FIND), true) {
                 self.open_find();
             }
-            if m.item("Clear Scrollback", "Ctrl+Shift+K", true) {
+            if m.item("Clear Scrollback", &self.s.keys.shown(&crate::keys::CLEAR_SCROLLBACK), true) {
                 self.clear_scrollback();
             }
             m.separator();
-            if m.item("Preferences", "Ctrl+,", true) {
+            if m.item("Preferences", &self.s.keys.shown(&crate::keys::PREFERENCES), true) {
                 self.w.prefs_open = true;
             }
         });
         m.menu("View", |m| {
-            if m.item("Next Layout", "Ctrl+Shift+L", true) {
+            if m.item("Next Layout", &self.s.keys.shown(&crate::keys::NEXT_LAYOUT), true) {
                 self.next_layout();
             }
             m.menu("Layout", |m| {
@@ -1024,23 +950,23 @@ impl TermApp {
                     }
                 }
             });
-            if m.check("Zoom Pane", "Ctrl+Shift+Z", self.w.tabs.get(self.w.active).is_some_and(|t| t.layout == Layout::One)) {
+            if m.check("Zoom Pane", &self.s.keys.shown(&crate::keys::ZOOM_PANE), self.w.tabs.get(self.w.active).is_some_and(|t| t.layout == Layout::One)) {
                 self.toggle_zoom();
             }
-            if m.item("Next Pane", "Ctrl+Shift+]", true) {
+            if m.item("Next Pane", &self.s.keys.shown(&crate::keys::NEXT_PANE), true) {
                 self.focus_pane(1);
             }
-            if m.item("Next Tab", "Ctrl+Shift+Right", self.w.tabs.len() > 1) {
+            if m.item("Next Tab", &self.s.keys.shown(&crate::keys::NEXT_TAB), self.w.tabs.len() > 1) {
                 self.go_tab(1);
             }
             m.separator();
-            if m.item("Bigger Text", "Ctrl+Shift+=", true) {
+            if m.item("Bigger Text", &self.s.keys.shown(&crate::keys::BIGGER), true) {
                 self.zoom += 1.0;
             }
-            if m.item("Smaller Text", "Ctrl+Shift+-", true) {
+            if m.item("Smaller Text", &self.s.keys.shown(&crate::keys::SMALLER), true) {
                 self.zoom -= 1.0;
             }
-            if m.item("Usual Size", "Ctrl+Shift+Backspace", self.zoom != 0.0) {
+            if m.item("Usual Size", &self.s.keys.shown(&crate::keys::USUAL_SIZE), self.zoom != 0.0) {
                 self.zoom = 0.0;
             }
             m.separator();
@@ -1048,20 +974,20 @@ impl TermApp {
                 self.open_quick(quick::QuickKind::Themes);
             }
             // The menu bar can't be turned back on from the panel, so only the window's own has it.
-            if !m.recording() && m.item(if self.s.show_menubar { "Hide Menu Bar" } else { "Show Menu Bar" }, "Ctrl+Shift+M", true) {
+            if !m.recording() && m.item(if self.s.show_menubar { "Hide Menu Bar" } else { "Show Menu Bar" }, &self.s.keys.shown(&crate::keys::MENU_BAR), true) {
                 self.s.show_menubar = !self.s.show_menubar;
                 self.s.save();
             }
-            if m.item("Full Screen", "Ctrl+Shift+F11", true) {
+            if m.item("Full Screen", &self.s.keys.shown(&crate::keys::FULL_SCREEN), true) {
                 let full = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
                 ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
             }
         });
         m.menu("Help", |m| {
-            if m.item("All Commands", "Ctrl+Shift+P", true) {
+            if m.item("All Commands", &self.s.keys.shown(&crate::keys::ALL_COMMANDS), true) {
                 self.open_quick(quick::QuickKind::Commands);
             }
-            if m.item("Keyboard Shortcuts", "", true) {
+            if m.item("Keyboard Shortcuts", &self.s.keys.shown(&crate::keys::KEYBOARD_SHORTCUTS), true) {
                 self.w.prefs_page = prefs::Page::Keyboard;
                 self.w.prefs_open = true;
             }
@@ -1254,37 +1180,37 @@ impl TermApp {
     fn pane_menu(&mut self, resp: &egui::Response) {
         let has_sel = self.focused().and_then(view::selection_text).is_some();
         rivet_menu::context(resp, |m| {
-            if m.item("Copy", "Ctrl+Shift+C", has_sel) {
+            if m.item("Copy", &self.s.keys.shown(&crate::keys::COPY), has_sel) {
                 self.copy();
             }
-            if m.item("Paste", "Ctrl+Shift+V", true) {
+            if m.item("Paste", &self.s.keys.shown(&crate::keys::PASTE), true) {
                 self.paste();
             }
-            if m.item("Select All", "Ctrl+Shift+A", true) {
+            if m.item("Select All", &self.s.keys.shown(&crate::keys::SELECT_ALL), true) {
                 self.select_all();
             }
             m.separator();
-            if m.item("Find…", "Ctrl+Shift+F", true) {
+            if m.item("Find…", &self.s.keys.shown(&crate::keys::FIND), true) {
                 self.open_find();
             }
-            if m.item("Clear Scrollback", "Ctrl+Shift+K", true) {
+            if m.item("Clear Scrollback", &self.s.keys.shown(&crate::keys::CLEAR_SCROLLBACK), true) {
                 self.clear_scrollback();
             }
             m.separator();
-            if m.item("New Pane", "Ctrl+Shift+Enter", true) {
+            if m.item("New Pane", &self.s.keys.shown(&crate::keys::NEW_PANE), true) {
                 self.split();
             }
-            if m.item("New Tab", "Ctrl+Shift+T", true) {
+            if m.item("New Tab", &self.s.keys.shown(&crate::keys::NEW_TAB), true) {
                 let h = self.here();
                 self.new_tab(h);
             }
-            if m.item("Next Layout", "Ctrl+Shift+L", true) {
+            if m.item("Next Layout", &self.s.keys.shown(&crate::keys::NEXT_LAYOUT), true) {
                 self.next_layout();
             }
             m.separator();
             self.move_menu(m);
             m.separator();
-            if m.item("Close Pane", "Ctrl+Shift+W", true) {
+            if m.item("Close Pane", &self.s.keys.shown(&crate::keys::CLOSE_PANE), true) {
                 let f = self.w.tabs.get(self.w.active).map(|t| t.focus).unwrap_or(0);
                 self.close_pane(self.w.active, f, false);
             }
@@ -1308,7 +1234,7 @@ impl TermApp {
                 });
             }
             m.separator();
-            if m.item("Close Tab", "", true) {
+            if m.item("Close Tab", &self.s.keys.shown(&crate::keys::CLOSE_TAB), true) {
                 self.close_tab(tab, false);
             }
         });

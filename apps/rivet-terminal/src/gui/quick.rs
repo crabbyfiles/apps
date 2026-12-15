@@ -6,6 +6,7 @@ use rivet_look::quick::{QuickEvent, QuickPanel, QuickRow, QuickText, fuzzy_score
 use rivet_look::theme::Mode;
 
 use super::*;
+use rivet_look::keys;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum QuickKind {
@@ -45,12 +46,66 @@ enum Cmd {
     CopyOnSelect,
     Preferences,
     Keyboard,
+    Commands,
+    CloseWindow,
+    Quit,
+    MoveTabRight,
+    MoveTabLeft,
+    ScrollLineUp,
+    ScrollLineDown,
+    ScrollPageUp,
+    ScrollPageDown,
+    ScrollTop,
+    ScrollBottom,
+    FullScreen,
 }
+
+/// The command each key's action runs: a key, the menus and All Commands all reach
+/// [TermApp::act].
+const BINDINGS: &[(keys::Action, Cmd)] = &[
+    (crate::keys::NEW_TAB, Cmd::NewTab),
+    (crate::keys::NEW_PANE, Cmd::NewPane),
+    (crate::keys::NEW_WINDOW, Cmd::NewWindow),
+    (crate::keys::CLOSE_PANE, Cmd::ClosePane),
+    (crate::keys::CLOSE_TAB, Cmd::CloseTab),
+    (crate::keys::CLOSE_WINDOW, Cmd::CloseWindow),
+    (crate::keys::QUIT, Cmd::Quit),
+    (crate::keys::NEXT_TAB, Cmd::NextTab),
+    (crate::keys::PREVIOUS_TAB, Cmd::PrevTab),
+    (crate::keys::MOVE_TAB_RIGHT, Cmd::MoveTabRight),
+    (crate::keys::MOVE_TAB_LEFT, Cmd::MoveTabLeft),
+    (crate::keys::NEXT_PANE, Cmd::NextPane),
+    (crate::keys::PREVIOUS_PANE, Cmd::PrevPane),
+    (crate::keys::MOVE_PANE_FORWARD, Cmd::PaneForward),
+    (crate::keys::MOVE_PANE_BACK, Cmd::PaneBack),
+    (crate::keys::NEXT_LAYOUT, Cmd::NextLayout),
+    (crate::keys::ZOOM_PANE, Cmd::Zoom),
+    (crate::keys::COPY, Cmd::Copy),
+    (crate::keys::PASTE, Cmd::Paste),
+    (crate::keys::SELECT_ALL, Cmd::SelectAll),
+    (crate::keys::FIND, Cmd::Find),
+    (crate::keys::CLEAR_SCROLLBACK, Cmd::Clear),
+    (crate::keys::SCROLL_LINE_UP, Cmd::ScrollLineUp),
+    (crate::keys::SCROLL_LINE_DOWN, Cmd::ScrollLineDown),
+    (crate::keys::SCROLL_PAGE_UP, Cmd::ScrollPageUp),
+    (crate::keys::SCROLL_PAGE_DOWN, Cmd::ScrollPageDown),
+    (crate::keys::SCROLL_TOP, Cmd::ScrollTop),
+    (crate::keys::SCROLL_BOTTOM, Cmd::ScrollBottom),
+    (crate::keys::BIGGER, Cmd::Bigger),
+    (crate::keys::SMALLER, Cmd::Smaller),
+    (crate::keys::USUAL_SIZE, Cmd::UsualSize),
+    (crate::keys::ALL_COMMANDS, Cmd::Commands),
+    (crate::keys::PREFERENCES, Cmd::Preferences),
+    (crate::keys::KEYBOARD_SHORTCUTS, Cmd::Keyboard),
+    (crate::keys::MENU_BAR, Cmd::MenuBar),
+    (crate::keys::FULL_SCREEN, Cmd::FullScreen),
+    (crate::keys::COLOR_THEME, Cmd::Themes),
+];
 
 struct Action {
     group: &'static str,
     label: String,
-    keys: &'static str,
+    keys: String,
     state: Option<bool>,
     cmd: Cmd,
 }
@@ -63,51 +118,82 @@ impl TermApp {
     fn actions(&self) -> Vec<Action> {
         let layout = self.w.tabs.get(self.w.active).map(|t| t.layout).unwrap_or_default();
         let mut out = Vec::new();
-        let mut add = |group, label: &str, keys, state, cmd| out.push(Action { group, label: label.to_string(), keys, state, cmd });
-        add("File", "New Tab", "Ctrl+Shift+T", None, Cmd::NewTab);
-        add("File", "New Pane", "Ctrl+Shift+Enter", None, Cmd::NewPane);
-        add("File", "New Window", "Ctrl+Shift+N", None, Cmd::NewWindow);
+        let mut add = |group, label: &str, state, cmd| out.push(Action { group, label: label.to_string(), keys: self.key_of(cmd), state, cmd });
+        add("File", "New Tab", None, Cmd::NewTab);
+        add("File", "New Pane", None, Cmd::NewPane);
+        add("File", "New Window", None, Cmd::NewWindow);
         if self.w.panes() > 1 {
-            add("File", "Detach Pane", "", None, Cmd::Detach);
+            add("File", "Detach Pane", None, Cmd::Detach);
         }
         for (vp, name) in self.window_names() {
-            add("File", &format!("Move Pane To {name}"), "", None, Cmd::MoveTo(vp));
+            add("File", &format!("Move Pane To {name}"), None, Cmd::MoveTo(vp));
         }
-        add("File", "Close Pane", "Ctrl+Shift+W", None, Cmd::ClosePane);
-        add("File", "Close Tab", "Ctrl+Shift+Q", None, Cmd::CloseTab);
-        add("Go", "Next Tab", "Ctrl+Shift+Right", None, Cmd::NextTab);
-        add("Go", "Previous Tab", "Ctrl+Shift+Left", None, Cmd::PrevTab);
-        add("Go", "Next Pane", "Ctrl+Shift+]", None, Cmd::NextPane);
-        add("Go", "Previous Pane", "Ctrl+Shift+[", None, Cmd::PrevPane);
+        add("File", "Close Pane", None, Cmd::ClosePane);
+        add("File", "Close Tab", None, Cmd::CloseTab);
+        add("File", "Close Window", None, Cmd::CloseWindow);
+        add("Go", "Next Tab", None, Cmd::NextTab);
+        add("Go", "Previous Tab", None, Cmd::PrevTab);
+        add("Go", "Next Pane", None, Cmd::NextPane);
+        add("Go", "Previous Pane", None, Cmd::PrevPane);
         if self.w.tabs.get(self.w.active).is_some_and(|t| t.panes.len() > 1) {
-            add("Layout", "Move Pane Forward", "Ctrl+Alt+Shift+.", None, Cmd::PaneForward);
-            add("Layout", "Move Pane Back", "Ctrl+Alt+Shift+,", None, Cmd::PaneBack);
+            add("Layout", "Move Pane Forward", None, Cmd::PaneForward);
+            add("Layout", "Move Pane Back", None, Cmd::PaneBack);
         }
-        add("Layout", "Next Layout", "Ctrl+Shift+L", None, Cmd::NextLayout);
+        add("Layout", "Next Layout", None, Cmd::NextLayout);
         for l in Layout::ALL {
-            add("Layout", l.name(), "", Some(layout == l), Cmd::Layout(l));
+            add("Layout", l.name(), Some(layout == l), Cmd::Layout(l));
         }
-        add("Layout", "Zoom Pane", "Ctrl+Shift+Z", Some(layout == Layout::One), Cmd::Zoom);
-        add("Edit", "Copy", "Ctrl+Shift+C", None, Cmd::Copy);
-        add("Edit", "Paste", "Ctrl+Shift+V", None, Cmd::Paste);
-        add("Edit", "Select All", "Ctrl+Shift+A", None, Cmd::SelectAll);
-        add("Edit", "Find in Scrollback", "Ctrl+Shift+F", None, Cmd::Find);
-        add("Edit", "Clear Scrollback", "Ctrl+Shift+K", None, Cmd::Clear);
-        add("Edit", "Copy on Select", "", Some(self.s.copy_on_select), Cmd::CopyOnSelect);
-        add("View", "Bigger Text", "Ctrl+Shift+=", None, Cmd::Bigger);
-        add("View", "Smaller Text", "Ctrl+Shift+-", None, Cmd::Smaller);
-        add("View", "Usual Text Size", "Ctrl+Shift+Backspace", None, Cmd::UsualSize);
-        add("View", "Color Theme…", "", None, Cmd::Themes);
-        add("View", "Menu Bar", "Ctrl+Shift+M", Some(self.s.show_menubar), Cmd::MenuBar);
-        add("Theme", "Follow System", "", Some(self.s.look.mode == Mode::System && !self.s.look.follow_desktop_colors), Cmd::Theme(Mode::System));
-        add("Theme", "Light", "", Some(self.s.look.mode == Mode::Light && !self.s.look.follow_desktop_colors), Cmd::Theme(Mode::Light));
-        add("Theme", "Dark", "", Some(self.s.look.mode == Mode::Dark && !self.s.look.follow_desktop_colors), Cmd::Theme(Mode::Dark));
-        add("Edit", "Preferences", "Ctrl+,", None, Cmd::Preferences);
-        add("App", "Keyboard Shortcuts", "", None, Cmd::Keyboard);
+        add("Layout", "Zoom Pane", Some(layout == Layout::One), Cmd::Zoom);
+        add("Edit", "Copy", None, Cmd::Copy);
+        add("Edit", "Paste", None, Cmd::Paste);
+        add("Edit", "Select All", None, Cmd::SelectAll);
+        add("Edit", "Find in Scrollback", None, Cmd::Find);
+        add("Edit", "Clear Scrollback", None, Cmd::Clear);
+        add("Edit", "Copy on Select", Some(self.s.copy_on_select), Cmd::CopyOnSelect);
+        add("View", "Bigger Text", None, Cmd::Bigger);
+        add("View", "Smaller Text", None, Cmd::Smaller);
+        add("View", "Usual Text Size", None, Cmd::UsualSize);
+        add("View", "Color Theme…", None, Cmd::Themes);
+        add("View", "Menu Bar", Some(self.s.show_menubar), Cmd::MenuBar);
+        add("Theme", "Follow System", Some(self.s.look.mode == Mode::System && !self.s.look.follow_desktop_colors), Cmd::Theme(Mode::System));
+        add("Theme", "Light", Some(self.s.look.mode == Mode::Light && !self.s.look.follow_desktop_colors), Cmd::Theme(Mode::Light));
+        add("Theme", "Dark", Some(self.s.look.mode == Mode::Dark && !self.s.look.follow_desktop_colors), Cmd::Theme(Mode::Dark));
+        add("Edit", "Preferences", None, Cmd::Preferences);
+        add("App", "Keyboard Shortcuts", None, Cmd::Keyboard);
         out
     }
 
+    /// The key a command has now, as the menus show it.
+    fn key_of(&self, cmd: Cmd) -> String {
+        BINDINGS.iter().find(|(_, c)| *c == cmd).map(|(a, _)| self.s.keys.shown(a)).unwrap_or_default()
+    }
+
+    /// The keys pressed this frame, each running its command. Settings a key changes (the menu
+    /// bar, a theme) are saved.
+    pub(crate) fn key_presses(&mut self, ctx: &egui::Context) {
+        let hits = self.s.keys.take(ctx, |_| true);
+        if hits.is_empty() {
+            return;
+        }
+        let before = self.s.clone();
+        for id in hits {
+            if let Some((_, c)) = BINDINGS.iter().find(|(a, _)| a.id == id) {
+                self.act(*c);
+            }
+        }
+        if self.s != before {
+            self.s.save();
+        }
+    }
+
+    /// Run a command chosen in All Commands, and save what it changed.
     fn run(&mut self, cmd: Cmd) {
+        self.act(cmd);
+        self.s.save();
+        self.w.refocus = true;
+    }
+
+    fn act(&mut self, cmd: Cmd) {
         match cmd {
             Cmd::NewTab => {
                 let h = self.here();
@@ -151,9 +237,22 @@ impl TermApp {
                 self.w.prefs_page = super::prefs::Page::Keyboard;
                 self.w.prefs_open = true;
             }
+            Cmd::Commands => self.open_quick(QuickKind::Commands),
+            Cmd::CloseWindow => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Cmd::Quit => self.quit(false),
+            Cmd::MoveTabRight => self.move_tab(1),
+            Cmd::MoveTabLeft => self.move_tab(-1),
+            Cmd::ScrollLineUp => self.scroll(view::Scroll::Delta(1)),
+            Cmd::ScrollLineDown => self.scroll(view::Scroll::Delta(-1)),
+            Cmd::ScrollPageUp => self.scroll(view::Scroll::PageUp),
+            Cmd::ScrollPageDown => self.scroll(view::Scroll::PageDown),
+            Cmd::ScrollTop => self.scroll(view::Scroll::Top),
+            Cmd::ScrollBottom => self.scroll(view::Scroll::Bottom),
+            Cmd::FullScreen => {
+                let full = self.ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+                self.ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
+            }
         }
-        self.s.save();
-        self.w.refocus = true;
     }
 
     /// Draw the open quick panel, if any, and act on what's chosen.
@@ -168,7 +267,7 @@ impl TermApp {
                 if !q.is_empty() {
                     ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
                 }
-                let rows: Vec<QuickRow> = ranked.iter().map(|(_, a)| QuickRow::Command { group: a.group.to_string(), label: a.label.clone(), keys: a.keys.to_string(), state: a.state }).collect();
+                let rows: Vec<QuickRow> = ranked.iter().map(|(_, a)| QuickRow::Command { group: a.group.to_string(), label: a.label.clone(), keys: a.keys.clone(), state: a.state }).collect();
                 let text = QuickText { hint: "Run a command…", empty: "No matching commands", legend: "Up/Down choose   ·   Enter run   ·   Esc close", none: "" };
                 match panel.show(ctx, "term-quick-commands", &rows, &text, search.as_ref()) {
                     Some(QuickEvent::Pick(i)) => {
