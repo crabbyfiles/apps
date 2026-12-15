@@ -17,6 +17,8 @@ const ACCENT: [u8; 3] = [0xd5, 0x3f, 0x8c];
 pub struct Settings {
     pub look: Appearance,
     pub show_menubar: bool,
+    /// Each action's keys, the person's changes kept as `keys.ID=` lines.
+    pub keys: rivet_look::keys::Keymap,
     /// The file as it was read, so keys this version doesn't know are written back unchanged.
     file: rivet_xdg::settings::Settings,
 }
@@ -37,7 +39,7 @@ impl Settings {
         if file.get("accent").is_none() {
             look.accent = ACCENT;
         }
-        Settings { look, show_menubar: rivet_menu::bar::shown(file.get(rivet_menu::bar::KEY), PROGRAM), file }
+        Settings { look, show_menubar: rivet_menu::bar::shown(file.get(rivet_menu::bar::KEY), PROGRAM), keys: rivet_look::keys::Keymap::load(crate::keys::ALL, &file), file }
     }
 
     fn store(&mut self) {
@@ -45,6 +47,7 @@ impl Settings {
         if self.file.get(rivet_menu::bar::KEY).is_some() || self.show_menubar != rivet_menu::bar::default_for(PROGRAM) {
             self.file.set(rivet_menu::bar::KEY, self.show_menubar);
         }
+        self.keys.store(&mut self.file);
     }
 
     /// Save, read again first so the format written meanwhile (Copy as, or the panel) is kept.

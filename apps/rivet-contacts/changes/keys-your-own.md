@@ -1,0 +1,3 @@
+- **Your own keys.** Preferences' Keyboard page lists every action with its keys, and any of them can be changed: click a row and press the new keys. Reset puts one back, Reset All puts them all back, and the menus show the keys you chose.
+- **Quick Actions** (Ctrl+Shift+P) runs any action by its name, and F1 or Ctrl+? opens the Keyboard page.
+- J and K no longer move through the list when Ctrl or Alt is held, and Ctrl+N no longer fires with Shift or Alt held.

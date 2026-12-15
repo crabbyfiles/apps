@@ -64,6 +64,8 @@ pub struct Settings {
     pub show_sidebar: bool,
     /// The menus in a bar along the top of the window, instead of behind the toolbar's menu button.
     pub show_menubar: bool,
+    /// The keys, with the person's own (`keys.ID=` lines).
+    pub keys: rivet_look::keys::Keymap,
 }
 
 impl Default for Settings {
@@ -100,6 +102,7 @@ impl Default for Settings {
             voices: false,
             show_sidebar: true,
             show_menubar: rivet_menu::bar::default_for("rivet-recap"),
+            keys: rivet_look::keys::Keymap::new(crate::keys::ALL),
         }
     }
 }
@@ -196,6 +199,7 @@ impl Settings {
                 _ => {}
             }
         }
+        s.keys = rivet_look::keys::Keymap::load(crate::keys::ALL, &file);
         s
     }
 
@@ -251,6 +255,7 @@ impl Settings {
         }
         let mut file = rivet_xdg::settings::Settings::read(&path());
         file.update(&self.text());
+        self.keys.store(&mut file);
         let _ = file.write(&path());
     }
 

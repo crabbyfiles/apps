@@ -5,6 +5,7 @@
 mod demo;
 mod folder;
 mod gui;
+mod keys;
 mod loader;
 mod prefs;
 mod save;

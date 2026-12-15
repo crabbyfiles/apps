@@ -31,4 +31,4 @@ cargo run -p rivet-contacts          # the window
 rivet-contacts people.vcf            # open, and import that file
 ```
 
-Keys: Ctrl+N for a new contact, J and K or the arrows to move, Escape to go back.
+Keys: Ctrl+N for a new contact, J and K or the arrows to move, Escape to go back and Ctrl+Shift+P for Quick Actions; F1 lists the rest. Every key but Escape can be changed on the Keyboard page in Preferences.

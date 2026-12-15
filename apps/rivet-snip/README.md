@@ -62,12 +62,20 @@ Save, dropping a picture on the window and pasting one all still work.
 | T / N / B | Text / Number / Blur |
 | Shift while dragging | Keep a line at a multiple of 45°, or a box, oval or blur square |
 | Enter / Shift+Enter | Finish the text / start a new line in it |
-| Delete | Remove the selected mark |
-| Ctrl+Z / Ctrl+Shift+Z | Undo / Redo |
+| Delete, Backspace | Remove the selected mark |
+| Esc | Clear the selection, or stop a crop |
+| Ctrl+Z / Ctrl+Shift+Z, Ctrl+Y | Undo / Redo |
 | Ctrl+C / Ctrl+S / Ctrl+Shift+S | Copy / Save / Save As |
 | Ctrl+O | Open another picture |
 | Ctrl+scroll, Ctrl+0, Ctrl+1 | Zoom, fit the window, actual size |
 | Scroll, or drag with the middle button | Move around a zoomed picture |
+| Ctrl+V | Paste a picture |
+| Ctrl+M / Ctrl+, | Show or hide the menu bar / Preferences |
+| Ctrl+Shift+P | Quick Actions |
+| F1, Ctrl+? | Keyboard shortcuts |
+| Ctrl+Q, Ctrl+W | Close |
+
+The tools' letters and the keys with Ctrl can be changed on the Keyboard page in Preferences.
 
 ## Settings
 

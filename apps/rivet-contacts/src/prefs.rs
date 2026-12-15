@@ -2,7 +2,7 @@
 //! Keyboard, then About apart at the bottom.
 
 use eframe::egui::{self, Vec2};
-use rivet_look::prefs::{self, card};
+use rivet_look::prefs;
 use rivet_look::windows::WinState;
 
 use crate::app::ContactsApp;
@@ -48,9 +48,6 @@ impl Page {
     }
 }
 
-/// The keys, for the Keyboard page. Keep it in step with `ContactsApp::keys` and the menus.
-const KEYS: &[(&str, &str)] = &[("New contact", "Ctrl+N"), ("Next contact", "Down or J"), ("Previous contact", "Up or K"), ("Clear the search, or go back to the list", "Esc"), ("Show or hide the menu bar", "Ctrl+M"), ("Preferences", "Ctrl+,"), ("Quit", "Ctrl+Q")];
-
 /// Whether Preferences is open, on which page, and its window.
 pub struct Prefs {
     pub open: bool,
@@ -80,12 +77,15 @@ impl ContactsApp {
         let app_icon = rivet_look::app_icon::texture(ctx, &crate::app::ICON, 192);
         let palette = self.look.palette().cloned();
         let before = self.s.clone();
+        let mut keys_changed = false;
         let mut win = std::mem::replace(&mut self.prefs.win, WinState::new(48, Vec2::ZERO));
         let shown = prefs::show(ctx, &mut win, &tabs, Page::ALL.iter().position(|p| *p == page).unwrap_or(0), page != Page::About, |ui| match page {
             Page::Appearance => {
                 prefs::appearance(ui, palette.as_ref(), &mut self.s.look);
             }
-            Page::Keyboard => card(ui, "Keys", |ui| prefs::keys(ui, "contacts-keys", KEYS)),
+            Page::Keyboard => {
+                keys_changed = rivet_look::keys::page(ui, "contacts-keys", &mut self.s.keys, crate::keys::FIXED);
+            }
             Page::About => prefs::about(ui, app_icon.as_ref(), "Rivet Contacts", env!("CARGO_PKG_VERSION"), "People you write to and meet, in address books on this computer"),
         });
         self.prefs.win = win;
@@ -95,7 +95,7 @@ impl ContactsApp {
         if !shown.open {
             self.prefs.open = false;
         }
-        if self.s != before {
+        if (keys_changed || self.s != before) && !self.checking {
             self.s.save();
         }
     }

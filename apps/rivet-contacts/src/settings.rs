@@ -22,6 +22,8 @@ pub struct Settings {
     pub groups: Vec<String>,
     /// Where the address books are (empty: Rivet's own folder).
     pub folder: String,
+    /// Each action's keys, the person's changes kept as `keys.ID=` lines.
+    pub keys: rivet_look::keys::Keymap,
     /// The file as it was read, so keys this version doesn't know are written back unchanged.
     file: rivet_xdg::settings::Settings,
 }
@@ -51,6 +53,7 @@ impl Settings {
             show_menubar: rivet_menu::bar::shown(file.get(rivet_menu::bar::KEY), PROGRAM),
             groups: file.text_or("groups", "").split(',').map(|g| g.trim().to_string()).filter(|g| !g.is_empty()).collect(),
             folder: file.text_or("folder", ""),
+            keys: rivet_look::keys::Keymap::load(crate::keys::ALL, &file),
             file,
         }
     }
@@ -63,6 +66,7 @@ impl Settings {
         }
         self.file.set("groups", self.groups.join(","));
         self.file.set("folder", &self.folder);
+        self.keys.store(&mut self.file);
         if let Err(e) = self.file.save(PROGRAM) {
             eprintln!("{PROGRAM}: couldn't save the settings: {e}");
         }

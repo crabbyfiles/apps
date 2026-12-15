@@ -18,6 +18,7 @@ use rivet_look::dialog::{self, Answer, Question};
 use rivet_look::fonts::ui_font;
 use rivet_look::glyphs::Glyph;
 use rivet_look::icons::IconTheme;
+use rivet_look::keys::{Action, Scope};
 use rivet_look::list::{self, Column};
 use rivet_look::live::LiveLook;
 use rivet_look::search::SearchBox;
@@ -28,6 +29,7 @@ use rivet_menu::{AppMenu, Menus, Placement};
 use rivet_xdg::mime::MimeDb;
 use rivet_xdg::text::{human_size, tidy_path};
 
+use crate::keys;
 use crate::prefs::{Page, Prefs};
 use crate::settings::Settings;
 
@@ -119,6 +121,8 @@ pub struct ViceApp {
     shown: Option<PathBuf>,
     chooser: Chooser<Ask>,
     making: Option<Making>,
+    /// Quick Actions (Ctrl+Shift+P), while it's open.
+    quick: Option<rivet_look::quick::QuickPanel>,
     /// Listening for files dropped on the window (Wayland) has been started.
     drops: bool,
     tx: Sender<Msg>,
@@ -258,6 +262,7 @@ impl ViceApp {
             shown: None,
             chooser: Chooser::default(),
             making: None,
+            quick: None,
             drops: false,
             tx,
             rx,
@@ -563,58 +568,86 @@ impl ViceApp {
         }
     }
 
+    /// The keys: Quit, Preferences, the menu bar and Keyboard Shortcuts always; the rest while
+    /// no question or Preferences is up, the list's only while no text field has the keyboard.
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        let (prefs, bar, quit) = ctx.input_mut(|i| (i.consume_key(egui::Modifiers::COMMAND, Key::Comma), i.consume_key(egui::Modifiers::COMMAND, Key::M), i.consume_key(egui::Modifiers::COMMAND, Key::Q)));
-        if quit {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        if prefs {
-            self.open_prefs(Page::General);
-        }
-        if bar {
-            self.toggle_menubar();
-        }
-        if self.making.is_some() || self.prefs.open {
-            return;
-        }
-        if self.finding && ctx.input(|i| i.key_pressed(Key::Escape)) {
+        let asking = self.making.is_some() || self.prefs.open || self.quick.is_some();
+        if !asking && self.finding && ctx.input(|i| i.key_pressed(Key::Escape)) {
             self.close_find();
             return;
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::F)) {
-            self.open_find();
-        }
-        if ctx.egui_wants_keyboard_input() {
-            return;
-        }
-        let has = self.archive.is_some() && !self.loading;
-        let (open, new, extract, all, up, clear) = ctx.input_mut(|i| {
-            (
-                i.consume_key(egui::Modifiers::COMMAND, Key::O),
-                i.consume_key(egui::Modifiers::COMMAND, Key::N),
-                i.consume_key(egui::Modifiers::COMMAND, Key::E),
-                i.consume_key(egui::Modifiers::COMMAND, Key::A),
-                i.consume_key(egui::Modifiers::NONE, Key::Backspace) || i.consume_key(egui::Modifiers::ALT, Key::ArrowUp),
-                i.consume_key(egui::Modifiers::NONE, Key::Escape),
-            )
+        let typing = ctx.egui_wants_keyboard_input();
+        let hits = self.s.keys.take(ctx, |s| match s {
+            Scope::Window => true,
+            Scope::Browse => !typing && !asking,
+            Scope::Text => false,
         });
-        if open {
-            self.pick(Ask::Archive);
+        for cmd in hits.into_iter().filter_map(cmd_of) {
+            if !asking || matches!(cmd, Cmd::Quit | Cmd::Preferences | Cmd::MenuBar | Cmd::KeyboardShortcuts) {
+                self.run(ctx, cmd);
+            }
         }
-        if new {
-            self.pick(Ask::Files);
+    }
+
+    /// Does what a key, a menu row or Quick Actions asked.
+    fn run(&mut self, ctx: &egui::Context, cmd: Cmd) {
+        let has = self.archive.is_some() && !self.loading;
+        match cmd {
+            Cmd::Open => self.pick(Ask::Archive),
+            Cmd::CompressFiles => self.pick(Ask::Files),
+            Cmd::CompressFolder => self.pick(Ask::Folder),
+            Cmd::AddFiles if self.addable() => self.pick(Ask::Add),
+            Cmd::ExtractAll if has => self.pick(Ask::ExtractAll),
+            Cmd::ExtractSelected if has && !self.selected.is_empty() => self.pick(Ask::ExtractSome),
+            Cmd::ShowInFiles => {
+                if let Some(a) = self.archive.clone()
+                    && self.live()
+                {
+                    show_in_files(&a);
+                }
+            }
+            Cmd::Quit => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Cmd::SelectAll => self.select_all(),
+            Cmd::ClearSelection => self.selected.clear(),
+            Cmd::Find => self.open_find(),
+            Cmd::Preferences => self.open_prefs(Page::General),
+            Cmd::MenuBar => self.toggle_menubar(),
+            Cmd::Up if !self.finding => self.up(),
+            Cmd::QuickActions => self.quick = Some(rivet_look::quick::QuickPanel::new()),
+            Cmd::KeyboardShortcuts => self.open_prefs(Page::Keyboard),
+            Cmd::About => self.open_prefs(Page::About),
+            Cmd::AddFiles | Cmd::ExtractAll | Cmd::ExtractSelected | Cmd::Up => {}
         }
-        if extract && has {
-            self.pick(Ask::ExtractAll);
+    }
+
+    /// Quick Actions, while it's open: every action, run by its name.
+    fn quick_actions(&mut self, ctx: &egui::Context) {
+        let Some(mut panel) = self.quick.take() else { return };
+        let on = self.s.show_menubar;
+        match rivet_look::keys::quick_actions(ctx, &mut panel, &self.s.keys, &[keys::QUICK_ACTIONS.id], |a| (a.id == keys::MENU_BAR.id).then_some(on)) {
+            Some(rivet_look::keys::Quick::Run(id)) => {
+                if let Some(cmd) = cmd_of(id) {
+                    self.run(ctx, cmd);
+                }
+            }
+            Some(rivet_look::keys::Quick::Close) => {}
+            None => self.quick = Some(panel),
         }
-        if all {
-            self.selected = self.rows.iter().map(|i| self.entries[*i].path.clone()).collect();
+    }
+
+    /// A tooltip's words, with the action's key after them when it has one.
+    fn tip(&self, text: &str, a: &Action) -> String {
+        match self.s.keys.shown(a) {
+            k if k.is_empty() => text.to_string(),
+            k => format!("{text} ({k})"),
         }
-        if up && !self.finding {
-            self.up();
-        }
-        if clear {
-            self.selected.clear();
+    }
+
+    /// A menu row for an action, with the key it has now; true when it was chosen.
+    fn item(&mut self, m: &mut Menus, ctx: &egui::Context, a: &Action, enabled: bool) {
+        let Some(cmd) = BINDINGS.iter().find(|(b, _)| b.id == a.id).map(|(_, c)| *c) else { return };
+        if m.action(&self.s.keys, a, enabled) {
+            self.run(ctx, cmd);
         }
     }
 
@@ -631,12 +664,12 @@ impl ViceApp {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = toolbar::SPACING;
                 let icon = self.icon(&ctx, &["go-up-symbolic", "go-up"], 16.0);
-                if toolbar::icon_button(ui, icon_or(&icon, Glyph::Up), "", "Up a folder (Backspace)", has && !self.folder.is_empty() && !self.finding, false, true, b).clicked() {
+                if toolbar::icon_button(ui, icon_or(&icon, Glyph::Up), "", &self.tip("Up a folder", &keys::UP), has && !self.folder.is_empty() && !self.finding, false, true, b).clicked() {
                     self.up();
                 }
                 ui.add_space(gap);
                 let icon = self.icon(&ctx, &["document-open-symbolic", "document-open"], 16.0);
-                if toolbar::icon_button(ui, icon_or(&icon, Glyph::Open), "", "Open an archive (Ctrl+O)", free, false, true, b).clicked() {
+                if toolbar::icon_button(ui, icon_or(&icon, Glyph::Open), "", &self.tip("Open an archive", &keys::OPEN), free, false, true, b).clicked() {
                     self.pick(Ask::Archive);
                 }
                 let icon = self.icon(&ctx, &["rivet-archive-new-symbolic"], 16.0);
@@ -675,7 +708,7 @@ impl ViceApp {
                     toolbar::icon_menu_button(ui, icon.as_ref(), "Sort", "Sort", has, |ui| self.sort_menu(ui));
                     ui.add_space(gap);
                     let icon = self.icon(&ctx, &["rivet-extract-symbolic"], 16.0);
-                    if toolbar::icon_button(ui, icon.as_ref(), "Extract", "Extract everything (Ctrl+E)", has && free, false, true, b).clicked() {
+                    if toolbar::icon_button(ui, icon.as_ref(), "Extract", &self.tip("Extract everything", &keys::EXTRACT_ALL), has && free, false, true, b).clicked() {
                         self.pick(Ask::ExtractAll);
                     }
                     let icon = self.icon(&ctx, &["rivet-extract-selected-symbolic"], 16.0);
@@ -685,7 +718,7 @@ impl ViceApp {
                     }
                     ui.add_space(gap);
                     let icon = self.icon(&ctx, &["edit-find-symbolic", "system-search-symbolic", "edit-find"], 16.0);
-                    if toolbar::icon_button(ui, icon_or(&icon, Glyph::Find), "", "Find in this archive (Ctrl+F)", has, self.finding, true, b).clicked() {
+                    if toolbar::icon_button(ui, icon_or(&icon, Glyph::Find), "", &self.tip("Find in this archive", &keys::FIND), has, self.finding, true, b).clicked() {
                         if self.finding {
                             self.close_find();
                         } else {
@@ -699,7 +732,8 @@ impl ViceApp {
 
     fn new_menu(&mut self, ui: &mut egui::Ui) {
         let free = self.busy.is_none() && !self.chooser.busy();
-        self.new_items(&mut Menus::popup(ui), free);
+        let ctx = ui.ctx().clone();
+        self.new_items(&mut Menus::popup(ui), &ctx, free);
     }
 
     fn sort_menu(&mut self, ui: &mut egui::Ui) {
@@ -720,13 +754,9 @@ impl ViceApp {
         }
     }
 
-    fn new_items(&mut self, m: &mut Menus, free: bool) {
-        if m.item("Compress Files…", "Ctrl+N", free) {
-            self.pick(Ask::Files);
-        }
-        if m.item("Compress a Folder…", "", free) {
-            self.pick(Ask::Folder);
-        }
+    fn new_items(&mut self, m: &mut Menus, ctx: &egui::Context, free: bool) {
+        self.item(m, ctx, &keys::COMPRESS_FILES, free);
+        self.item(m, ctx, &keys::COMPRESS_FOLDER, free);
     }
 
     fn toggle_menubar(&mut self) {
@@ -746,58 +776,38 @@ impl ViceApp {
         let has = self.archive.is_some() && !self.loading;
         let free = self.busy.is_none() && !self.chooser.busy();
         m.menu("File", |m| {
-            if m.item("Open Archive…", "Ctrl+O", free) {
-                self.pick(Ask::Archive);
-            }
-            self.new_items(m, free);
-            if m.item("Add Files…", "", free && self.addable()) {
-                self.pick(Ask::Add);
-            }
+            self.item(m, ctx, &keys::OPEN, free);
+            self.new_items(m, ctx, free);
+            self.item(m, ctx, &keys::ADD_FILES, free && self.addable());
             m.separator();
-            if m.item("Extract All…", "Ctrl+E", has && free) {
-                self.pick(Ask::ExtractAll);
-            }
-            if m.item("Extract Selected…", "", has && free && !self.selected.is_empty()) {
-                self.pick(Ask::ExtractSome);
-            }
+            self.item(m, ctx, &keys::EXTRACT_ALL, has && free);
+            self.item(m, ctx, &keys::EXTRACT_SELECTED, has && free && !self.selected.is_empty());
             m.separator();
-            if m.item("Show in Files", "", self.archive.is_some())
-                && let Some(a) = self.archive.clone()
-                && self.live()
-            {
-                show_in_files(&a);
-            }
+            self.item(m, ctx, &keys::SHOW_IN_FILES, self.archive.is_some());
             m.separator();
-            if m.item("Quit", "Ctrl+Q", true) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+            self.item(m, ctx, &keys::QUIT, true);
         });
         m.menu("Edit", |m| {
-            if m.item("Select All", "Ctrl+A", has) {
-                self.select_all();
-            }
-            if m.item("Find", "Ctrl+F", has) {
-                self.open_find();
-            }
+            self.item(m, ctx, &keys::SELECT_ALL, has);
+            self.item(m, ctx, &keys::CLEAR_SELECTION, !self.selected.is_empty());
+            self.item(m, ctx, &keys::FIND, has);
             m.separator();
-            if m.item("Preferences", "Ctrl+,", true) {
-                self.open_prefs(Page::General);
-            }
+            self.item(m, ctx, &keys::PREFERENCES, true);
         });
         m.menu("View", |m| {
             m.menu("Sort", |m| self.sort_items(m));
             m.separator();
-            if m.check("Show Menu Bar", rivet_menu::bar::SHORTCUT, self.s.show_menubar) {
+            if m.action_check(&self.s.keys, &keys::MENU_BAR, self.s.show_menubar) {
                 self.toggle_menubar();
             }
         });
+        m.menu("Go", |m| {
+            self.item(m, ctx, &keys::UP, has && !self.folder.is_empty() && !self.finding);
+        });
         m.menu("Help", |m| {
-            if m.item("Keyboard Shortcuts", "", true) {
-                self.open_prefs(Page::Keyboard);
-            }
-            if m.item("About Rivet Vice", "", true) {
-                self.open_prefs(Page::About);
-            }
+            self.item(m, ctx, &keys::QUICK_ACTIONS, true);
+            self.item(m, ctx, &keys::KEYBOARD_SHORTCUTS, true);
+            self.item(m, ctx, &keys::ABOUT, true);
         });
     }
 
@@ -1098,6 +1108,53 @@ impl ViceApp {
     }
 }
 
+/// What a key, a menu row or Quick Actions can ask for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Cmd {
+    Open,
+    CompressFiles,
+    CompressFolder,
+    AddFiles,
+    ExtractAll,
+    ExtractSelected,
+    ShowInFiles,
+    Quit,
+    SelectAll,
+    ClearSelection,
+    Find,
+    Preferences,
+    MenuBar,
+    Up,
+    QuickActions,
+    KeyboardShortcuts,
+    About,
+}
+
+/// Each action and the command it runs.
+const BINDINGS: &[(Action, Cmd)] = &[
+    (keys::OPEN, Cmd::Open),
+    (keys::COMPRESS_FILES, Cmd::CompressFiles),
+    (keys::COMPRESS_FOLDER, Cmd::CompressFolder),
+    (keys::ADD_FILES, Cmd::AddFiles),
+    (keys::EXTRACT_ALL, Cmd::ExtractAll),
+    (keys::EXTRACT_SELECTED, Cmd::ExtractSelected),
+    (keys::SHOW_IN_FILES, Cmd::ShowInFiles),
+    (keys::QUIT, Cmd::Quit),
+    (keys::SELECT_ALL, Cmd::SelectAll),
+    (keys::CLEAR_SELECTION, Cmd::ClearSelection),
+    (keys::FIND, Cmd::Find),
+    (keys::PREFERENCES, Cmd::Preferences),
+    (keys::MENU_BAR, Cmd::MenuBar),
+    (keys::UP, Cmd::Up),
+    (keys::QUICK_ACTIONS, Cmd::QuickActions),
+    (keys::KEYBOARD_SHORTCUTS, Cmd::KeyboardShortcuts),
+    (keys::ABOUT, Cmd::About),
+];
+
+fn cmd_of(id: &str) -> Option<Cmd> {
+    BINDINGS.iter().find(|(a, _)| a.id == id).map(|(_, c)| *c)
+}
+
 /// The button on a line about something made, which opens its folder.
 const SHOW: &str = "Show in Files";
 
@@ -1132,6 +1189,7 @@ impl eframe::App for ViceApp {
             self.drops = true;
             rivet_kit::wldrop::start_for(frame, &ctx);
         }
+        self.look.set_fonts(&ctx, "", "", "");
         self.look.set_style(self.s.look.style);
         let choice = self.s.look.choice();
         self.look.frame(&ctx, &choice, self.live());
@@ -1160,6 +1218,7 @@ impl eframe::App for ViceApp {
         self.drops(&ctx, area);
         self.making_window(&ctx);
         self.prefs_window(&ctx);
+        self.quick_actions(&ctx);
         if let Some(shot) = self.shot.as_mut() {
             shot.step(&ctx);
         }

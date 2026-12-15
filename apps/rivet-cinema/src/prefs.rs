@@ -60,35 +60,6 @@ impl Page {
     }
 }
 
-/// The keys, for the Keyboard page. Keep it in step with `PlayApp::shortcuts` and the menus.
-const KEYS: &[(&str, &str)] = &[
-    ("Play or pause", "Space, K"),
-    ("Back and forward 5 seconds", "Left, Right"),
-    ("Back and forward 10 seconds", "J, L"),
-    ("Back and forward 1 second", "Shift+Left, Shift+Right"),
-    ("Back and forward 30 seconds", "Ctrl+Left, Ctrl+Right"),
-    ("Go to a tenth of the way", "0 to 9"),
-    ("Start over", "Home"),
-    ("A frame back and forward", "Comma, Period"),
-    ("Previous and next file", "P, N"),
-    ("Slower and faster", "[, ]"),
-    ("Normal speed", "Backspace"),
-    ("Volume up and down", "Up, Down"),
-    ("Mute", "M"),
-    ("Next audio track", "A"),
-    ("Next subtitles", "S"),
-    ("Subtitles earlier and later", "Z, X"),
-    ("Fullscreen", "F"),
-    ("Keep on top in a small window", "T"),
-    ("Queue", "Q"),
-    ("Details", "I"),
-    ("Open a file", "Ctrl+O"),
-    ("Open a folder", "Ctrl+Shift+O"),
-    ("Show or hide the menu bar", "Ctrl+M"),
-    ("Preferences", "Ctrl+,"),
-    ("Quit", "Ctrl+Q"),
-];
-
 /// Whether Preferences is open, on which page, and its window.
 pub struct Prefs {
     pub open: bool,
@@ -124,6 +95,7 @@ impl PlayApp {
         let hint = |ui: &mut egui::Ui, text: &str| {
             ui.label(egui::RichText::new(text).small().color(weak));
         };
+        let mut keys_changed = false;
         let shown = prefs::show(ctx, &mut win, &tabs, Page::ALL.iter().position(|p| *p == page).unwrap_or(0), page != Page::About, |ui| match page {
             Page::Playback => card(ui, "Playback", |ui| {
                 ui.checkbox(&mut s.resume, "Start where you left off");
@@ -157,7 +129,9 @@ impl PlayApp {
                     ui.checkbox(&mut s.show_menubar, "Show the menu bar");
                 });
             }
-            Page::Keyboard => card(ui, "Keys", |ui| prefs::keys(ui, "cinema-keys", KEYS)),
+            Page::Keyboard => {
+                keys_changed = rivet_look::keys::page(ui, "cinema-keys", &mut s.keys, crate::keys::FIXED);
+            }
             Page::About => prefs::about(ui, app_icon.as_ref(), "Rivet Cinema", env!("CARGO_PKG_VERSION"), "Play videos and music."),
         });
         self.prefs.win = win;
@@ -172,6 +146,9 @@ impl PlayApp {
             p.set_str("alang", &s.audio_lang);
             p.set_str("slang", &s.sub_lang);
             p.set_double("sub-scale", s.sub_scale);
+        }
+        if keys_changed && self.live() {
+            self.settings.save();
         }
         if !shown.open {
             self.prefs.open = false;

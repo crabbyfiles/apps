@@ -2,6 +2,7 @@
 //! vdirsyncer.
 
 mod app;
+mod keys;
 mod prefs;
 mod sample;
 mod settings;

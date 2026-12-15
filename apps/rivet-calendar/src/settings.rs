@@ -61,13 +61,15 @@ pub struct Settings {
     pub folder: String,
     /// The menus as a bar over the toolbar (else in the toolbar's menu button).
     pub show_menubar: bool,
+    /// The keys, with the person's own (`keys.ID=` lines).
+    pub keys: rivet_look::keys::Keymap,
     /// The file as it was read, so the keys this version doesn't know are written back.
     file: rivet_xdg::settings::Settings,
 }
 
 impl PartialEq for Settings {
     fn eq(&self, o: &Settings) -> bool {
-        (self.look, self.view, self.show_sidebar, self.monday_first, self.clock_24, &self.hidden, &self.folder, self.show_menubar) == (o.look, o.view, o.show_sidebar, o.monday_first, o.clock_24, &o.hidden, &o.folder, o.show_menubar)
+        (self.look, self.view, self.show_sidebar, self.monday_first, self.clock_24, &self.hidden, &self.folder, self.show_menubar, &self.keys) == (o.look, o.view, o.show_sidebar, o.monday_first, o.clock_24, &o.hidden, &o.folder, o.show_menubar, &o.keys)
     }
 }
 
@@ -105,6 +107,7 @@ impl Settings {
             hidden: file.get("hidden").unwrap_or_default().split(',').map(str::trim).filter(|x| !x.is_empty()).map(String::from).collect(),
             folder: file.text_or("folder", ""),
             show_menubar: bar::shown(file.get(bar::KEY), PROGRAM),
+            keys: rivet_look::keys::Keymap::load(crate::keys::ALL, &file),
             file,
         }
     }
@@ -123,6 +126,7 @@ impl Settings {
         if f.get(bar::KEY).is_some() || self.show_menubar != bar::default_for(PROGRAM) {
             f.set(bar::KEY, self.show_menubar);
         }
+        self.keys.store(&mut f);
         f
     }
 
