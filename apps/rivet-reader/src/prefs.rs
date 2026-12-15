@@ -54,31 +54,6 @@ impl Page {
     }
 }
 
-/// The keys, for the Keyboard page. Keep it in step with `DocsApp::shortcuts` and the menus.
-const KEYS: &[(&str, &str)] = &[
-    ("Open a document", "Ctrl+O"),
-    ("Print", "Ctrl+P"),
-    ("Properties", "Alt+Enter"),
-    ("Find in the document", "Ctrl+F"),
-    ("Next and previous match", "Enter, Shift+Enter"),
-    ("Copy the selected text", "Ctrl+C"),
-    ("Select the page's text", "Ctrl+A"),
-    ("First and last page", "Home, End"),
-    ("Next and previous page", "Right, Left"),
-    ("Scroll a screen", "Page Down, Page Up"),
-    ("Back", "Alt+Left"),
-    ("Zoom in and out", "Ctrl+Plus, Ctrl+Minus"),
-    ("Fit width", "Ctrl+0"),
-    ("Actual size", "Ctrl+1"),
-    ("Fit page", "Ctrl+2"),
-    ("Rotate right and left", "Ctrl+R, Ctrl+Shift+R"),
-    ("Show or hide the sidebar", "F9"),
-    ("Quick Actions", "Ctrl+Shift+P"),
-    ("Show or hide the menu bar", "Ctrl+M"),
-    ("Preferences", "Ctrl+,"),
-    ("Quit", "Ctrl+Q"),
-];
-
 /// Whether Preferences is open, on which page, and its window.
 pub struct Prefs {
     pub open: bool,
@@ -129,7 +104,9 @@ impl DocsApp {
             Page::Appearance => {
                 prefs::appearance(ui, palette.as_ref(), &mut s.look);
             }
-            Page::Keyboard => card(ui, "Keys", |ui| prefs::keys(ui, "reader-keys", KEYS)),
+            Page::Keyboard => {
+                rivet_look::keys::page(ui, "reader-keys", &mut s.keys, crate::keys::FIXED);
+            }
             Page::About => prefs::about(ui, app_icon.as_ref(), "Rivet Reader", env!("CARGO_PKG_VERSION"), "Read PDFs and comics."),
         });
         self.prefs.win = win;

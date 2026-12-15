@@ -15,6 +15,7 @@ use rivet_look::dialog::{self, Answer, Question};
 use rivet_look::fonts::ui_font;
 use rivet_look::glyphs::Glyph;
 use rivet_look::icons::IconTheme;
+use rivet_look::keys::Scope;
 use rivet_look::live::LiveLook;
 use rivet_look::palette::mix;
 use rivet_look::theme::{on, r_button, r_md, r_sm, r_xs, retro_ink, retro_line};
@@ -424,6 +425,10 @@ pub struct CalendarApp {
     servers: CloudSync,
     /// Checks: the view's menu held open.
     view_menu: bool,
+    /// Quick Actions (Ctrl+Shift+P).
+    actions: Option<rivet_look::quick::QuickPanel>,
+    /// Quit was asked for, from a key or a menu.
+    quit: bool,
     /// Checks: the sync status BURROW_BUBBLE_STATUS names, for the toolbar's cloud icon.
     sync_sample: Option<burrow_bubble_client::status::Status>,
     /// Which Burrow Bubble calendars AI can read, as the server said.
@@ -594,6 +599,8 @@ impl CalendarApp {
             cloud_sync: CloudSync::default(),
             servers: CloudSync::default(),
             view_menu: false,
+            actions: None,
+            quit: false,
             sync_sample: if checking { burrow_bubble_client::status::Status::sample("your calendars") } else { None },
             ai,
             sample_accounts: checking.then(Vec::new),
@@ -1209,12 +1216,9 @@ impl CalendarApp {
     }
 
     fn keys(&mut self, ctx: &egui::Context) {
-        if ctx.text_edit_focused() {
-            return;
-        }
         if self.editor.is_some() || self.cal_edit.is_some() || self.trash_ask.is_some() || self.import.is_some() || self.account_edit.is_some() || self.account_ask.is_some() || self.move_ask.is_some() {
             // A question over the editor takes Esc itself, and keeps the editor.
-            if ctx.input(|i| i.key_pressed(Key::Escape)) && !self.editor.as_ref().is_some_and(|e| e.confirm) {
+            if !ctx.text_edit_focused() && ctx.input(|i| i.key_pressed(Key::Escape)) && !self.editor.as_ref().is_some_and(|e| e.confirm) {
                 self.editor = None;
                 self.cal_edit = None;
                 self.trash_ask = None;
@@ -1228,44 +1232,99 @@ impl CalendarApp {
             }
             return;
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::Comma)) {
-            self.open_prefs(prefs::Page::General);
-        }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::M)) {
-            self.toggle_menubar();
-        }
-        // Preferences has the keys while it's open (Esc closes it).
-        if self.prefs.open {
-            return;
-        }
-        let k = |key: Key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
-        if k(Key::T) {
-            self.day = Local::now().date_naive();
-            self.mini = self.day.with_day(1).unwrap_or(self.day);
+        // Preferences has the plain keys while it's open (Esc closes it).
+        let browse = !self.prefs.open && !ctx.text_edit_focused();
+        let hits = self.s.keys.take(ctx, |s| match s {
+            Scope::Window => true,
+            Scope::Browse => browse,
+            Scope::Text => false,
+        });
+        for id in hits {
+            self.act(id);
         }
         // The month grid has the keyboard: its own arrows move between days.
-        if self.grid_keys && self.s.view == View::Month {
-            if k(Key::J) {
+        if browse && !(self.grid_keys && self.s.view == View::Month) {
+            let k = |key: Key| ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key));
+            if k(Key::ArrowLeft) {
                 self.step(-1);
             }
-            if k(Key::K) {
-                self.step(1);
-            }
-        } else {
-            if k(Key::ArrowLeft) || k(Key::J) {
-                self.step(-1);
-            }
-            if k(Key::ArrowRight) || k(Key::K) {
+            if k(Key::ArrowRight) {
                 self.step(1);
             }
         }
-        for (key, v) in [(Key::D, View::Day), (Key::W, View::Week), (Key::M, View::Month), (Key::A, View::Agenda)] {
-            if k(key) {
-                self.set_view(v);
+    }
+
+    /// Do what an action does: from a key, a menu or Quick Actions.
+    pub(super) fn act(&mut self, id: &str) {
+        let color = COLORS[self.store.calendars.len() % COLORS.len()];
+        match id {
+            "new_event" => self.new_event(self.day, None),
+            "new_calendar" => self.cal_edit = Some(CalEdit { dir: None, name: String::new(), color, feed: None }),
+            "subscribe" => self.cal_edit = Some(CalEdit { dir: None, name: String::new(), color, feed: Some(String::new()) }),
+            "import" if self.shot.is_none() => self.chooser.ask((), Ask::open("Import Events").filter(Filter::calendars()).filter(Filter::all()).in_folder(Some(&rivet_xdg::places::home()))),
+            "sync" if self.can_sync() => self.sync_soon = Some(0.0),
+            "quit" => self.quit = true,
+            "today" => {
+                self.day = Local::now().date_naive();
+                self.mini = self.day.with_day(1).unwrap_or(self.day);
+            }
+            "later" => self.step(1),
+            "earlier" => self.step(-1),
+            "sidebar" => {
+                self.s.show_sidebar = !self.s.show_sidebar;
+                self.s.save();
+            }
+            "menu_bar" => self.toggle_menubar(),
+            "quick_actions" => self.actions = Some(rivet_look::quick::QuickPanel::new()),
+            "preferences" => self.open_prefs(prefs::Page::General),
+            "keyboard_shortcuts" => self.open_prefs(prefs::Page::Keyboard),
+            "about" => self.open_prefs(prefs::Page::About),
+            id => {
+                if let Some((v, _)) = crate::keys::VIEWS.iter().find(|(_, a)| a.id == id) {
+                    self.set_view(*v);
+                }
             }
         }
-        if k(Key::N) || ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, Key::N)) {
-            self.new_event(self.day, None);
+    }
+
+    /// A tooltip's words, with the action's key now after them when it has one.
+    fn tip(&self, text: &str, a: &rivet_look::keys::Action) -> String {
+        match self.s.keys.shown(a) {
+            k if k.is_empty() => text.to_string(),
+            k => format!("{text} ({k})"),
+        }
+    }
+
+    /// A tooltip's words with a key that can't change, and the action's key now beside it.
+    fn tip_beside(&self, text: &str, fixed: &str, a: &rivet_look::keys::Action) -> String {
+        match self.s.keys.shown(a) {
+            k if k.is_empty() => format!("{text} ({fixed})"),
+            k => format!("{text} ({fixed}, {k})"),
+        }
+    }
+
+    /// Whether a calendar syncs with a server, and no sync is running.
+    pub(super) fn can_sync(&self) -> bool {
+        self.store.calendars.iter().any(|c| c.account.is_some()) && self.job.is_none()
+    }
+
+    /// Quick Actions: every action, with its keys now.
+    fn actions_panel(&mut self, ctx: &egui::Context) {
+        let Some(mut panel) = self.actions.take() else { return };
+        let (view, sidebar, bar) = (self.s.view, self.s.show_sidebar, self.s.show_menubar);
+        let state = |a: &rivet_look::keys::Action| match a.id {
+            "sidebar" => Some(sidebar),
+            "menu_bar" => Some(bar),
+            id => crate::keys::VIEWS.iter().find(|(_, x)| x.id == id).map(|(v, _)| *v == view),
+        };
+        let mut leave_out = vec!["quick_actions"];
+        if !self.can_sync() {
+            leave_out.push("sync");
+        }
+        match rivet_look::keys::quick_actions(ctx, &mut panel, &self.s.keys, &leave_out, state) {
+            Some(rivet_look::keys::Quick::Run(id)) => self.act(id),
+            Some(rivet_look::keys::Quick::Close) => {}
+            None => self.actions = Some(panel),
         }
     }
 }
@@ -1385,6 +1444,10 @@ impl eframe::App for CalendarApp {
         self.account_remove_window(&ctx);
         self.move_window(&ctx);
         self.server_address_window(&ctx);
+        self.actions_panel(&ctx);
+        if std::mem::take(&mut self.quit) {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
         if let Some(shot) = self.shot.as_mut() {
             shot.step(&ctx);
         }
@@ -1462,25 +1525,29 @@ impl CalendarApp {
         let row = ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACING;
             let on = self.s.show_sidebar;
-            if tb::icon_button(ui, Glyph::Sidebar, "", if on { "Hide the sidebar" } else { "Show the sidebar" }, true, false, true, BUTTON).clicked() {
+            if tb::icon_button(ui, Glyph::Sidebar, "", &self.tip(if on { "Hide the sidebar" } else { "Show the sidebar" }, &crate::keys::SIDEBAR), true, false, true, BUTTON).clicked() {
                 self.s.show_sidebar = !on;
                 self.s.save();
             }
             ui.add_space(GROUP_GAP - SPACING);
             let today = if today_icon {
                 let t = self.icons.symbolic(&ctx, "x-office-calendar-symbolic", 32);
-                tb::icon_button(ui, t.as_ref(), "Today", "Today (T)", true, false, true, BUTTON)
+                tb::icon_button(ui, t.as_ref(), "Today", &self.tip("Today", &crate::keys::TODAY), true, false, true, BUTTON)
             } else {
-                ui.add(egui::Button::new("Today").min_size(Vec2::new(0.0, BUTTON.y))).on_hover_text("T")
+                let b = ui.add(egui::Button::new("Today").min_size(Vec2::new(0.0, BUTTON.y)));
+                match self.s.keys.shown(&crate::keys::TODAY) {
+                    k if k.is_empty() => b,
+                    k => b.on_hover_text(k),
+                }
             };
             if today.clicked() {
                 self.day = Local::now().date_naive();
                 self.mini = self.day.with_day(1).unwrap_or(self.day);
             }
-            if tb::icon_button(ui, Glyph::Back, "", "Previous (Left)", true, false, true, BUTTON).clicked() {
+            if tb::icon_button(ui, Glyph::Back, "", &self.tip_beside("Previous", "Left", &crate::keys::EARLIER), true, false, true, BUTTON).clicked() {
                 self.step(-1);
             }
-            if tb::icon_button(ui, Glyph::Forward, "", "Next (Right)", true, false, true, BUTTON).clicked() {
+            if tb::icon_button(ui, Glyph::Forward, "", &self.tip_beside("Next", "Right", &crate::keys::LATER), true, false, true, BUTTON).clicked() {
                 self.step(1);
             }
             left_end = ui.min_rect().right();
@@ -1493,18 +1560,20 @@ impl CalendarApp {
                     }
                     ui.add_space(GROUP_GAP - SPACING);
                 }
-                if tb::icon_button(ui, Glyph::Add, "", "New Event (N)", true, false, true, BUTTON).clicked() {
+                if tb::icon_button(ui, Glyph::Add, "", &self.tip("New Event", &crate::keys::NEW_EVENT), true, false, true, BUTTON).clicked() {
                     self.new_event(self.day, None);
                 }
                 ui.add_space(GROUP_GAP - SPACING);
                 let chevron = self.icons.symbolic(&ctx, "pan-down-symbolic", 32);
                 let shown = self.s.view;
                 let mut pick = None;
-                let choice = tb::choice_button(ui, view, chevron.as_ref(), "View (D, W, M, A)", |ui| {
+                let keys: Vec<String> = crate::keys::VIEWS.iter().map(|(_, a)| self.s.keys.shown(a)).filter(|k| !k.is_empty()).collect();
+                let view_tip = if keys.is_empty() { "View".to_string() } else { format!("View ({})", keys.join(", ")) };
+                let map = &self.s.keys;
+                let choice = tb::choice_button(ui, view, chevron.as_ref(), &view_tip, |ui| {
                     let mut m = Menus::popup(ui);
-                    for w in [View::Day, View::Week, View::Month, View::Agenda] {
-                        let face = view_face(w);
-                        if m.radio(face.label, face.key, shown == w) {
+                    for (w, a) in crate::keys::VIEWS {
+                        if m.radio(view_face(w).label, &map.shown(&a), shown == w) {
                             pick = Some(w);
                         }
                     }

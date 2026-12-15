@@ -2,7 +2,7 @@
 //! Keyboard, then About apart at the bottom.
 
 use eframe::egui::{self, Vec2};
-use rivet_look::prefs::{self, card};
+use rivet_look::prefs;
 use rivet_look::windows::WinState;
 
 use crate::gui::ViewApp;
@@ -48,33 +48,6 @@ impl Page {
     }
 }
 
-/// The keys, for the Keyboard page. Keep it in step with `ViewApp::shortcuts` and the menus.
-const KEYS: &[(&str, &str)] = &[
-    ("Next picture", "Right, Page Down or Space"),
-    ("Previous picture", "Left, Page Up or Backspace"),
-    ("First or last picture", "Home or End"),
-    ("Zoom in or out", "+ or −"),
-    ("Fit the window", "0"),
-    ("Actual size", "1"),
-    ("Turn right", "R"),
-    ("Turn left", "Shift+R"),
-    ("Flip across", "H"),
-    ("Flip top to bottom", "V"),
-    ("Save the turned picture", "Ctrl+S"),
-    ("Details", "I"),
-    ("Slideshow, or stop it", "F5"),
-    ("Pause the slideshow", "Space"),
-    ("Fill the screen", "F11 or F"),
-    ("Copy the picture", "Ctrl+C"),
-    ("Move to the trash", "Delete"),
-    ("Open a picture", "Ctrl+O"),
-    ("Open a folder", "Ctrl+Shift+O"),
-    ("Save a copy", "Ctrl+Shift+S"),
-    ("Show or hide the menu bar", "Ctrl+M"),
-    ("Preferences", "Ctrl+,"),
-    ("Close", "Ctrl+W or Ctrl+Q"),
-];
-
 /// Whether Preferences is open, on which page, and its window.
 pub struct Prefs {
     pub open: bool,
@@ -109,7 +82,11 @@ impl ViewApp {
             Page::Appearance => {
                 prefs::appearance(ui, palette.as_ref(), &mut self.s.look);
             }
-            Page::Keyboard => card(ui, "Keys", |ui| prefs::keys(ui, "longshot-keys", KEYS)),
+            Page::Keyboard => {
+                if rivet_look::keys::page(ui, "longshot-keys", &mut self.s.keys, crate::keys::FIXED) {
+                    self.s.save();
+                }
+            }
             Page::About => prefs::about(ui, app_icon.as_ref(), "Rivet Long Shot", env!("CARGO_PKG_VERSION"), "Look through the pictures in a folder"),
         });
         self.prefs.win = win;

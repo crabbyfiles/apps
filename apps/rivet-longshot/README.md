@@ -84,6 +84,10 @@ xdg-mime default rivet-longshot.desktop image/png image/jpeg image/webp image/gi
 | Ctrl+C | Copy |
 | Delete | Move to Trash |
 | Ctrl+O | Open another picture |
+| Ctrl+Shift+P | Quick Actions |
+| F1 or Ctrl+? | Keyboard Shortcuts |
+
+Any key above but Ctrl+C can be changed on the Keyboard page in Preferences.
 
 ## From a terminal
 

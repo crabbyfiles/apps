@@ -50,6 +50,8 @@ pub struct Settings {
     pub show_menubar: bool,
     /// The bar along the bottom with the page and the zoom; on by default.
     pub show_statusbar: bool,
+    /// The keys, with the person's own (`keys.ID=` lines).
+    pub keys: rivet_look::keys::Keymap,
     /// The file as it was read, so keys this version doesn't know are written back unchanged.
     file: rivet_xdg::settings::Settings,
 }
@@ -83,6 +85,7 @@ impl Settings {
             look: Appearance::load(&file),
             show_menubar: rivet_menu::bar::shown(file.get(rivet_menu::bar::KEY), PROGRAM),
             show_statusbar: file.flag("show_statusbar", true),
+            keys: rivet_look::keys::Keymap::load(crate::keys::ALL, &file),
             file,
         }
     }
@@ -106,6 +109,7 @@ impl Settings {
         self.look.store(&mut self.file);
         self.file.set(rivet_menu::bar::KEY, self.show_menubar);
         self.file.set("show_statusbar", self.show_statusbar);
+        self.keys.store(&mut self.file);
     }
 
     pub fn save(&mut self) {

@@ -43,7 +43,8 @@ fn lists_keep_a_comma_key() {
     assert_eq!(parse_list("Ctrl++, Ctrl+-").unwrap(), vec![chord("Ctrl++"), chord("Ctrl+-")]);
     assert_eq!(parse_list("Ctrl+,").unwrap(), vec![chord("Ctrl+,")]);
     assert!(parse_list("").unwrap().is_empty());
-    for l in ["Ctrl+,, Ctrl+P", "Ctrl+Tab, Ctrl+PgDn", "F1, Ctrl+?"] {
+    assert_eq!(parse_list("+, =, Ctrl++").unwrap(), vec![chord("+"), chord("="), chord("Ctrl++")]);
+    for l in ["Ctrl+,, Ctrl+P", "Ctrl+Tab, Ctrl+PgDn", "F1, Ctrl+?", "+, =, Ctrl++"] {
         assert_eq!(list_text(&parse_list(l).unwrap()), l);
     }
 }
