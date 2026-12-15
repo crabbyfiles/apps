@@ -18,8 +18,10 @@
 //! design.
 
 mod export;
+pub mod standard;
 
 pub use export::AppMenu;
+pub use rivet_look::keys::{Action, Keymap};
 
 /// What kind of row a [Node] is.
 #[derive(Clone, Debug, PartialEq)]
@@ -308,6 +310,18 @@ impl<'a> Menus<'a> {
             }
             Inner::Record(r) => r.push(Kind::Radio(on), label, keys, true),
         }
+    }
+
+    /// A row for an action ([rivet_look::keys::Action]): its words, and the key it has now in
+    /// `keys`, so a key the person changed shows in the window and on the panel at once.
+    /// True when it was chosen; the app runs the action as it does for the key.
+    pub fn action(&mut self, keys: &Keymap, action: &Action, enabled: bool) -> bool {
+        self.item(action.label, &keys.shown(action), enabled)
+    }
+
+    /// [Menus::action] as a row with a checkbox (a setting the action flips).
+    pub fn action_check(&mut self, keys: &Keymap, action: &Action, on: bool) -> bool {
+        self.check(action.label, &keys.shown(action), on)
     }
 
     pub fn separator(&mut self) {

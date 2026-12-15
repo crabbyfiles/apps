@@ -23,6 +23,8 @@ pub struct Settings {
     /// Seconds each picture stays up in a slideshow.
     pub slideshow_seconds: u32,
     pub show_menubar: bool,
+    /// The keys, with the person's own (`keys.ID=` lines).
+    pub keys: rivet_look::keys::Keymap,
     /// The file as it was read, so keys this version doesn't know are written back unchanged.
     file: rivet_xdg::settings::Settings,
 }
@@ -43,7 +45,15 @@ impl Settings {
         if file.get("accent").is_none() {
             look.accent = ACCENT;
         }
-        Settings { look, details: file.flag("details", false), strip: file.flag("strip", true), slideshow_seconds: file.value("slideshow_seconds", 5u32).clamp(1, 600), show_menubar: rivet_menu::bar::shown(file.get(rivet_menu::bar::KEY), PROGRAM), file }
+        Settings {
+            look,
+            details: file.flag("details", false),
+            strip: file.flag("strip", true),
+            slideshow_seconds: file.value("slideshow_seconds", 5u32).clamp(1, 600),
+            show_menubar: rivet_menu::bar::shown(file.get(rivet_menu::bar::KEY), PROGRAM),
+            keys: rivet_look::keys::Keymap::load(crate::keys::ALL, &file),
+            file,
+        }
     }
 
     fn store(&mut self) {
@@ -54,6 +64,7 @@ impl Settings {
         if self.file.get(rivet_menu::bar::KEY).is_some() || self.show_menubar != rivet_menu::bar::default_for(PROGRAM) {
             self.file.set(rivet_menu::bar::KEY, self.show_menubar);
         }
+        self.keys.store(&mut self.file);
     }
 
     pub fn save(&mut self) {

@@ -958,7 +958,7 @@ impl EditApp {
         let shift = Modifiers { shift: true, ..Modifiers::COMMAND };
         let alt = Modifiers::ALT;
         // Each key needs exactly its modifiers, so Ctrl+Shift+Tab isn't Ctrl+Tab.
-        let take = rivet_look::shortcut::take;
+        let take = rivet_look::keys::take;
         let new_window = ctx.input_mut(|i| take(i, shift, Key::N));
         // Git: the panel (Shift+Ctrl+G, as in VS Code), the next and previous change (Alt+F5).
         let (git, change_back, change) = ctx.input_mut(|i| (take(i, shift, Key::G), take(i, Modifiers { shift: true, ..alt }, Key::F5), take(i, alt, Key::F5)));
@@ -1217,7 +1217,7 @@ enum Want {
 
 /// Ctrl+Tab and Ctrl+Page Down: the next tab (1); Ctrl+Shift+Tab: the one before (-1).
 fn tab_step(i: &mut egui::InputState) -> isize {
-    let take = rivet_look::shortcut::take;
+    let take = rivet_look::keys::take;
     if take(i, Modifiers::COMMAND | Modifiers::SHIFT, Key::Tab) {
         -1
     } else if take(i, Modifiers::COMMAND, Key::Tab) || take(i, Modifiers::COMMAND, Key::PageDown) {

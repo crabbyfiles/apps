@@ -27,6 +27,8 @@ pub struct Settings {
     pub channel: Channel,
     /// The introduction was seen (finished or skipped), so it doesn't open again on its own.
     pub intro_seen: bool,
+    /// Each action's keys, the person's changes kept as `keys.ID=` lines.
+    pub keys: rivet_look::keys::Keymap,
 }
 
 impl Default for Settings {
@@ -68,6 +70,7 @@ impl Settings {
             // With Rivet Manager 0.4.0's switch, before there were channels.
             channel: rivet_install::channel::from_settings(text),
             intro_seen: f.flag("intro_seen", false),
+            keys: rivet_look::keys::Keymap::load(crate::keys::ALL, &f),
         }
     }
 
@@ -82,6 +85,7 @@ impl Settings {
         f.set("check_hours", self.check_hours);
         f.set("channel", self.channel.key());
         f.set("intro_seen", self.intro_seen);
+        self.keys.store(&mut f);
         if let Err(e) = f.write(&p) {
             eprintln!("rivet-manager: couldn't save the settings: {e}");
         }

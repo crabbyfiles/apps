@@ -6,6 +6,7 @@
 mod daemon;
 mod gui;
 mod ipc;
+mod keys;
 mod meeting;
 mod note;
 mod people;

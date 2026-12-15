@@ -16,6 +16,7 @@ use rivet_look::a11y::{Access, Role};
 use rivet_look::chooser::Chooser;
 use rivet_look::fonts::ui_font;
 use rivet_look::icons::IconTheme;
+use rivet_look::keys::{self, Action, Scope};
 use rivet_look::live::LiveLook;
 use rivet_look::palette::mix;
 use rivet_look::quick::{QuickEvent, QuickPanel, QuickRow, QuickText, fuzzy_score};
@@ -56,6 +57,11 @@ enum Act {
     Stop,
     Find,
     Prefs(crate::prefs::Page),
+    Sidebar,
+    MenuBar,
+    Actions,
+    Close,
+    Quit,
 }
 
 pub struct RecapApp {
@@ -86,6 +92,12 @@ pub struct RecapApp {
     renaming: Option<String>,
     rename_focus: bool,
     quick: Option<QuickPanel>,
+    /// Quick Actions (Ctrl+Shift+P).
+    actions: Option<QuickPanel>,
+    /// Quit was asked for while a meeting records.
+    confirm_quit: bool,
+    /// Quitting: the tray process isn't started again.
+    quitting: Arc<AtomicBool>,
     /// The recording notice, before the first recording.
     notice: bool,
     notice_win: WinState,
@@ -151,6 +163,9 @@ impl RecapApp {
             renaming: None,
             rename_focus: false,
             quick: None,
+            actions: None,
+            confirm_quit: false,
+            quitting: Arc::default(),
             notice: false,
             notice_win: WinState::new(81, Vec2::new(460.0, 210.0)),
             confirm_delete: None,
@@ -202,10 +217,13 @@ impl RecapApp {
 
     /// Start the tray process if it isn't running, and follow its status on a thread.
     fn follow(&self, ctx: egui::Context) {
-        let (status, connected) = (self.status.clone(), self.connected.clone());
+        let (status, connected, quitting) = (self.status.clone(), self.connected.clone(), self.quitting.clone());
         std::thread::spawn(move || {
             let mut started = false;
             loop {
+                if quitting.load(Ordering::Relaxed) {
+                    return;
+                }
                 if !ipc::running() && !started {
                     started = true;
                     if let Ok(exe) = std::env::current_exe() {
@@ -510,12 +528,79 @@ impl RecapApp {
                 self.save_notes();
                 self.ask(json!({"do": "stop"}), ctx);
             }
-            Act::Find => self.quick = Some(QuickPanel::new()),
+            Act::Find => {
+                self.actions = None;
+                self.quick = Some(QuickPanel::new());
+            }
             Act::Prefs(page) => {
                 self.prefs_page = page;
                 self.prefs_open = true;
             }
+            Act::Sidebar => {
+                self.s.show_sidebar = !self.s.show_sidebar;
+                self.s.save();
+            }
+            Act::MenuBar => {
+                self.s.show_menubar = !self.s.show_menubar;
+                self.s.save();
+            }
+            Act::Actions => {
+                self.quick = None;
+                self.actions = Some(QuickPanel::new());
+            }
+            Act::Close => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Act::Quit if self.status().recording.is_some() => self.confirm_quit = true,
+            Act::Quit => self.quit(ctx),
         }
+    }
+
+    /// Quit the tray process too, stopping a recording and keeping it, then close the window.
+    fn quit(&mut self, ctx: &egui::Context) {
+        self.save_notes();
+        if self.live() {
+            self.quitting.store(true, Ordering::Relaxed);
+            if ipc::running() {
+                let _ = ipc::ask(json!({"do": "quit"}));
+            }
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    /// The meeting shown, when the page is one.
+    fn shown_meeting(&self) -> Option<&Meeting> {
+        match &self.place {
+            Place::Meeting(d) => self.meetings.iter().find(|x| &x.dir == d),
+            Place::Now => None,
+        }
+    }
+
+    /// What an action does now, from a key, a menu or Quick Actions; None when it can't now.
+    fn act_of(&mut self, id: &str) -> Option<Act> {
+        let recording = self.status().recording.is_some();
+        let idle = self.asking.is_none();
+        let shown = self.shown_meeting().cloned();
+        Some(match id {
+            "record" if !recording && idle => Act::Record,
+            "stop_recording" if recording && idle => Act::Stop,
+            "quick_open" if !self.prefs_open => Act::Find,
+            "rename" => Act::Rename(shown?.dir),
+            "open_in_notes" if self.notes_app => Act::OpenNote(PathBuf::from(shown.filter(|m| !m.note.is_empty())?.note)),
+            "show_in_files" => Act::ShowInFiles(shown?.dir),
+            "delete_meeting" => Act::Delete(shown?.dir),
+            "sidebar" => Act::Sidebar,
+            "menu_bar" => Act::MenuBar,
+            "quick_actions" => Act::Actions,
+            "preferences" if self.prefs_open => {
+                self.prefs_open = false;
+                return None;
+            }
+            "preferences" => Act::Prefs(crate::prefs::Page::Recording),
+            "keyboard_shortcuts" => Act::Prefs(crate::prefs::Page::Keyboard),
+            "about" => Act::Prefs(crate::prefs::Page::About),
+            "close_window" => Act::Close,
+            "quit" => Act::Quit,
+            _ => return None,
+        })
     }
 
     /// Give a meeting the title typed. The one recording is renamed by the recorder, which holds it.
@@ -547,37 +632,40 @@ impl RecapApp {
         }
     }
 
-    fn keys(&mut self, ctx: &egui::Context) -> Option<Act> {
-        if self.notice || self.confirm_delete.is_some() || self.naming {
-            return None;
+    /// The keys, through the keymap: those with Ctrl or an F key anywhere, none while a dialog
+    /// asks something.
+    fn keys(&mut self, ctx: &egui::Context) -> Vec<Act> {
+        if self.notice || self.confirm_delete.is_some() || self.naming || self.confirm_quit {
+            return Vec::new();
         }
-        let (prefs, find, sidebar, rename, bar) = ctx.input_mut(|i| {
-            (
-                i.consume_key(egui::Modifiers::COMMAND, egui::Key::Comma),
-                i.consume_key(egui::Modifiers::COMMAND, egui::Key::P) || i.consume_key(egui::Modifiers::COMMAND, egui::Key::K),
-                i.consume_key(egui::Modifiers::NONE, egui::Key::F9),
-                i.consume_key(egui::Modifiers::NONE, egui::Key::F2),
-                i.consume_key(egui::Modifiers::COMMAND, egui::Key::M),
-            )
+        let typing = ctx.memory(|m| m.focused().is_some());
+        let hits = self.s.keys.take(ctx, |s| match s {
+            Scope::Window => true,
+            Scope::Browse => !typing,
+            Scope::Text => false,
         });
-        if bar {
-            self.s.show_menubar = !self.s.show_menubar;
-            self.s.save();
+        hits.into_iter().filter_map(|id| self.act_of(id)).collect()
+    }
+
+    /// Quick Actions: every action, with its keys now.
+    fn actions_panel(&mut self, ctx: &egui::Context) -> Option<Act> {
+        let mut panel = self.actions.take()?;
+        let recording = self.status().recording.is_some();
+        let leave_out = ["quick_actions", if recording { "record" } else { "stop_recording" }];
+        let (sidebar, bar) = (self.s.show_sidebar, self.s.show_menubar);
+        let state = |a: &Action| match a.id {
+            "sidebar" => Some(sidebar),
+            "menu_bar" => Some(bar),
+            _ => None,
+        };
+        match keys::quick_actions(ctx, &mut panel, &self.s.keys, &leave_out, state) {
+            Some(keys::Quick::Run(id)) => self.act_of(id),
+            Some(keys::Quick::Close) => None,
+            None => {
+                self.actions = Some(panel);
+                None
+            }
         }
-        if prefs {
-            self.prefs_open = !self.prefs_open;
-        }
-        if sidebar {
-            self.s.show_sidebar = !self.s.show_sidebar;
-            self.s.save();
-        }
-        if find && !self.prefs_open {
-            return Some(Act::Find);
-        }
-        if rename && let Place::Meeting(d) = &self.place {
-            return Some(Act::Rename(d.clone()));
-        }
-        None
     }
 
     /// The toolbar, as in Rivet Calendar: the sidebar's switch at the left; Record (or the
@@ -588,7 +676,8 @@ impl RecapApp {
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = SPACING;
             let on = self.s.show_sidebar;
-            if tb::icon_button(ui, side.as_ref(), "◧", if on { "Hide the sidebar (F9)" } else { "Show the sidebar (F9)" }, true, false, true, BUTTON).clicked() {
+            let tip = tip(if on { "Hide the sidebar" } else { "Show the sidebar" }, &self.s.keys, &crate::keys::SIDEBAR);
+            if tb::icon_button(ui, side.as_ref(), "◧", &tip, true, false, true, BUTTON).clicked() {
                 self.s.show_sidebar = !on;
                 self.s.save();
             }
@@ -620,63 +709,55 @@ impl RecapApp {
     /// The menus, written once: the hamburger, the menu bar and the panel's App Menu draw them.
     /// What's chosen is done with the frame's other acts.
     fn menus(&mut self, m: &mut rivet_menu::Menus) {
+        use crate::keys as k;
         let st = self.status();
         let idle = self.asking.is_none();
-        let mut act = None;
+        let map = &self.s.keys;
+        let mut ids: Vec<&'static str> = Vec::new();
+        let mut run = |on: bool, a: &Action| {
+            if on {
+                ids.push(a.id);
+            }
+        };
+        let shown = self.shown_meeting().cloned();
         m.menu("Meeting", |m| {
             if st.recording.is_some() {
-                if m.item("Stop Recording", "", idle) {
-                    act = Some(Act::Stop);
-                }
-            } else if m.item("Record", "", idle) {
-                act = Some(Act::Record);
+                run(m.action(map, &k::STOP, idle), &k::STOP);
+            } else {
+                run(m.action(map, &k::RECORD, idle), &k::RECORD);
             }
-            if m.item("Find a Meeting…", "Ctrl+P", !self.meetings.is_empty()) {
-                act = Some(Act::Find);
-            }
-            let shown = match &self.place {
-                Place::Meeting(d) => self.meetings.iter().find(|x| &x.dir == d).cloned(),
-                Place::Now => None,
-            };
+            run(m.action(map, &k::FIND, !self.meetings.is_empty()), &k::FIND);
             m.separator();
             let on = shown.is_some();
-            let dir = shown.as_ref().map(|x| x.dir.clone()).unwrap_or_default();
-            if m.item("Rename", "F2", on) {
-                act = Some(Act::Rename(dir.clone()));
+            run(m.action(map, &k::RENAME, on), &k::RENAME);
+            if self.notes_app && shown.as_ref().is_some_and(|x| !x.note.is_empty()) {
+                run(m.action(map, &k::OPEN_IN_NOTES, true), &k::OPEN_IN_NOTES);
             }
-            if self.notes_app && shown.as_ref().is_some_and(|x| !x.note.is_empty()) && m.item("Open in Rivet Notes", "", true) {
-                act = shown.as_ref().map(|x| Act::OpenNote(PathBuf::from(&x.note)));
-            }
-            if m.item("Show in Files", "", on) {
-                act = Some(Act::ShowInFiles(dir.clone()));
-            }
-            if m.item("Delete Meeting…", "", on) {
-                act = Some(Act::Delete(dir));
-            }
+            run(m.action(map, &k::SHOW_IN_FILES, on), &k::SHOW_IN_FILES);
+            run(m.action(map, &k::DELETE, on), &k::DELETE);
             m.separator();
-            if m.item("Preferences", "Ctrl+,", true) {
-                act = Some(Act::Prefs(crate::prefs::Page::Recording));
-            }
+            run(m.action(map, &k::PREFERENCES, true), &k::PREFERENCES);
+            m.separator();
+            run(m.action(map, &k::CLOSE_WINDOW, true), &k::CLOSE_WINDOW);
+            run(m.action(map, &k::QUIT, true), &k::QUIT);
         });
         m.menu("View", |m| {
-            if m.check("Sidebar", "F9", self.s.show_sidebar) {
-                self.s.show_sidebar = !self.s.show_sidebar;
-                self.s.save();
-            }
-            if m.check("Menu Bar", rivet_menu::bar::SHORTCUT, self.s.show_menubar) {
-                self.s.show_menubar = !self.s.show_menubar;
-                self.s.save();
-            }
+            run(m.action_check(map, &k::SIDEBAR, self.s.show_sidebar), &k::SIDEBAR);
+            run(m.action_check(map, &k::MENU_BAR, self.s.show_menubar), &k::MENU_BAR);
+            m.separator();
+            run(m.action(map, &k::QUICK_ACTIONS, true), &k::QUICK_ACTIONS);
         });
         m.menu("Help", |m| {
-            if m.item("Keyboard Shortcuts", "", true) {
-                act = Some(Act::Prefs(crate::prefs::Page::Keyboard));
-            }
-            if m.item("About Rivet Recap", "", true) {
-                act = Some(Act::Prefs(crate::prefs::Page::About));
-            }
+            run(m.action(map, &k::KEYBOARD_SHORTCUTS, true), &k::KEYBOARD_SHORTCUTS);
+            run(m.action(map, &k::ABOUT, true), &k::ABOUT);
         });
-        self.menu_acts.extend(act);
+        for id in ids {
+            let act = match id {
+                "preferences" => Some(Act::Prefs(crate::prefs::Page::Recording)),
+                id => self.act_of(id),
+            };
+            self.menu_acts.extend(act);
+        }
     }
 
     /// The sidebar: Record at the top, then the meetings by day.
@@ -751,7 +832,7 @@ impl RecapApp {
                     if menu.item("Open", "", true) {
                         act = Some(Act::Open(m.dir.clone()));
                     }
-                    if menu.item("Rename", "F2", true) {
+                    if menu.item("Rename", &self.s.keys.shown(&crate::keys::RENAME), true) {
                         act = Some(Act::Rename(m.dir.clone()));
                     }
                     if self.notes_app && !m.note.is_empty() && menu.item("Open in Rivet Notes", "", true) {
@@ -999,10 +1080,10 @@ impl RecapApp {
             }
         }
         let recording = self.status().recording.is_some();
-        let commands = [(if recording { "Stop Recording" } else { "Record" }, "", if recording { Act::Stop } else { Act::Record }), ("Preferences", "Ctrl+,", Act::Prefs(crate::prefs::Page::Recording))];
-        for (label, keys, a) in commands {
-            if let Some(s) = if typed.is_empty() { Some(-1000) } else { fuzzy_score(label, &typed) } {
-                ranked.push((s - 1, QuickRow::Command { group: "Recap".into(), label: label.into(), keys: keys.into(), state: None }, a));
+        let commands = [if recording { (crate::keys::STOP, Act::Stop) } else { (crate::keys::RECORD, Act::Record) }, (crate::keys::PREFERENCES, Act::Prefs(crate::prefs::Page::Recording))];
+        for (action, a) in commands {
+            if let Some(s) = if typed.is_empty() { Some(-1000) } else { fuzzy_score(action.label, &typed) } {
+                ranked.push((s - 1, QuickRow::Command { group: "Recap".into(), label: action.label.into(), keys: self.s.keys.shown(&action), state: None }, a));
             }
         }
         ranked.sort_by_key(|r| std::cmp::Reverse(r.0));
@@ -1121,10 +1202,31 @@ impl RecapApp {
         }
     }
 
+    /// Quit while a meeting records: asks first, since quitting stops the recording.
+    fn quit_window(&mut self, ctx: &egui::Context) {
+        if !self.confirm_quit {
+            return;
+        }
+        let q = rivet_look::dialog::Question::danger("Stop Recording and Quit?", "Quit").line("The meeting so far is kept.").no("Keep Recording");
+        let Some(answer) = rivet_look::dialog::confirm(ctx, "recap-quit", &q) else { return };
+        self.confirm_quit = false;
+        if answer == rivet_look::dialog::Answer::Yes {
+            self.quit(ctx);
+        }
+    }
+
     fn bottom(&mut self, ui: &mut egui::Ui) {
         if !self.lines.is_empty() {
             self.lines.panel(ui, "recap-note");
         }
+    }
+}
+
+/// A tooltip's words, with the action's key now after them when it has one.
+fn tip(text: &str, map: &rivet_look::keys::Keymap, a: &Action) -> String {
+    match map.shown(a) {
+        k if k.is_empty() => text.to_string(),
+        k => format!("{text} ({k})"),
     }
 }
 
@@ -1346,12 +1448,14 @@ impl eframe::App for RecapApp {
             });
         });
         acts.extend(self.quick_panel(&ctx));
+        acts.extend(self.actions_panel(&ctx));
         acts.append(&mut self.menu_acts);
         for a in acts {
             self.do_act(a, &ctx);
         }
         self.notice_window(&ctx);
         self.confirm_window(&ctx);
+        self.quit_window(&ctx);
         self.naming_window(&ctx);
         self.prefs_window(&ctx);
         rivet_look::crash::show_unseen(&ctx, &crate::CRASH);

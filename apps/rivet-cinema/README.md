@@ -44,7 +44,7 @@ when mpv is there. Without it the window still opens and says what to install. T
 - **Resume**: a file over a minute long starts where it was left. Press Home to start over.
 - **Music** gets its cover (from the file, or a `cover.jpg` beside it), title, artist and album,
   and a smaller window.
-- **Fullscreen** hides the controls and the pointer after two seconds of playing.
+- **Full Screen** hides the controls and the pointer after two seconds of playing.
 - **Keep on Top** shows the video in a small window of its own (see below).
 - **MPRIS**: media keys, Rivet Shell's player controls and `playerctl` see and control it
   (`playerctl -p rivet_cinema status`).
@@ -60,8 +60,8 @@ when mpv is there. Without it the window still opens and says what to install. T
 | J, L | Back or forward 10 seconds |
 | Up, Down, scroll on the picture | Volume |
 | M | Mute |
-| F, double-click | Fullscreen |
-| Escape | Leave fullscreen |
+| F, F11, double-click | Full Screen |
+| Escape | Leave full screen |
 | [ ] Backspace | Slower, faster, normal speed |
 | N, P (Page Down, Page Up) | Next, previous |
 | , . | A frame back or forward |
@@ -74,7 +74,11 @@ when mpv is there. Without it the window still opens and says what to install. T
 | I | Details of the file |
 | Ctrl+O, Ctrl+Shift+O | Open a file, open a folder |
 | Ctrl+, | Preferences |
-| Ctrl+Q | Quit |
+| Ctrl+W, Ctrl+Q | Close the window, quit |
+| Ctrl+Shift+P | Quick Actions |
+| F1, Ctrl+? | Keyboard Shortcuts |
+
+Any key above but 0 to 9 and Escape can be changed on the Keyboard page in Preferences.
 
 ## Keep on top
 

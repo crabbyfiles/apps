@@ -5,6 +5,7 @@
 
 mod color;
 mod gui;
+mod keys;
 mod overlay;
 mod pick;
 mod prefs;

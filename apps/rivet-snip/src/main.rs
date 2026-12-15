@@ -6,6 +6,7 @@ mod capture;
 mod doc;
 mod export;
 mod gui;
+mod keys;
 mod paint;
 mod prefs;
 mod settings;

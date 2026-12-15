@@ -9,6 +9,7 @@ mod cloud;
 mod gui;
 mod icons;
 mod import;
+mod keys;
 mod mcp;
 mod prefs;
 mod serve;

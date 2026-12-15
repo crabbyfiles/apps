@@ -130,6 +130,12 @@ What "the same in every app" means in practice is a module of `rivet-look`:
   subtitle at its top, the cards, the Keyboard page's rows. Every app with Preferences draws it
   with `prefs::show`; Rivet Manager's Settings view uses `prefs::layout` inside its window.
 - `widgets`, `tabdrag`: small drawn controls, and dragging tabs to reorder them.
+- `keys`: keyboard shortcuts written once. An app declares its actions (`Action`, beside its
+  menu code; the shared ones are in `rivet_menu::standard`), keeps them in a `Keymap` with the
+  person's `keys.ID=` lines from its settings file, runs what `Keymap::take` returns, shows
+  rows with `Menus::action` and draws the Keyboard page with `keys::page`, where any key can be
+  changed. The matcher is the same everywhere: exact modifiers, the letter typed before the
+  key's place, digits by place.
 - `reading`: text an app lays out itself (Mail's messages) drawn so it can be selected across blocks, a word or line with a double- or triple-click, all of it with Ctrl+A, and copied in reading order; links in it still open on a click.
 - `panes`: split panes: how a tab's panes are arranged, moving between them, and the focused one's edge. Terminal's panes and Mail's splits.
 - `schemes`: color schemes for code and terminals. Edit, Terminal and the Shell's palette

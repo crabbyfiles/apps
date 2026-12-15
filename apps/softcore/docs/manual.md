@@ -404,14 +404,17 @@ Releasing Super switches to the window the selection landed on. Super+Shift+Tab
 (`switch-windows-previous`) goes the other way. Escape leaves the focus where it was, and
 so does a click outside the row. A click on a window switches to it.
 
-Ctrl+Tab (`switch-app-windows`) and Ctrl+Shift+Tab (`switch-app-windows-previous`) do the
-same for the windows of the app in front, on this workspace. When that app has one window,
-nothing is drawn and the app gets the key, so a browser still changes its own tabs.
+Alt+\` (`switch-app-windows`, above Tab on a US keyboard) and Alt+Shift+\`
+(`switch-app-windows-previous`) do the same for the windows of the app in front, on this
+workspace, as Alt+Above-Tab does on GNOME. When that app has one window, nothing is drawn and
+the app gets the key. Ctrl+Tab is left to the apps, for their tabs.
 
-These are Super and Ctrl, not Mod. In a window of another desktop, Super+Tab stays with
-that desktop: Softcore does not ask for the desktop's bindings unless `mod=super`. A window
+These are Super and Alt, not Mod. In a window of another desktop, Super+Tab stays with
+that desktop: Softcore does not ask for the desktop's bindings unless `mod=super`. There Mod
+is Alt, so Alt+\` and Alt+Shift+\` are the scratchpad's Mod+\` and Mod+Shift+\`, which
+come first. A window
 given every key (Mod+Shift+Escape, `toggle-keyboard-shortcuts-inhibit`) keeps Super+Tab and
-Ctrl+Tab, the same as every other binding.
+Alt+\`, the same as every other binding.
 
 To use different keys, replace the defaults:
 

@@ -2,6 +2,7 @@
 //! tray icon that looks for new ones.
 
 mod gui;
+mod keys;
 mod settings;
 mod tray;
 

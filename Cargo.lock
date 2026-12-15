@@ -4480,6 +4480,7 @@ dependencies = [
  "rivet-tools",
  "rivet-xdg",
  "skrifa",
+ "softcore-settings",
  "wayland-backend",
  "wayland-client",
  "wayland-protocols",

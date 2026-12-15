@@ -43,7 +43,7 @@ impl FtpApp {
         ui.horizontal(|ui| {
             sidebar::heading(ui, "Connections");
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if toolbar::icon_button(ui, Glyph::Add, "+", "New connection (Shift+Ctrl+K)", true, false, true, toolbar::SMALL_BUTTON).clicked() {
+                if toolbar::icon_button(ui, Glyph::Add, "+", &self.tip("New connection", super::menus::Cmd::NewConnection), true, false, true, toolbar::SMALL_BUTTON).clicked() {
                     self.form = Some(Form::blank());
                 }
             });
@@ -233,7 +233,7 @@ impl FtpApp {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if live {
-                    if toolbar::icon_button(ui, Glyph::Refresh, "Refresh", "Refresh (F5)", true, false, true, toolbar::SMALL_BUTTON).clicked() {
+                    if toolbar::icon_button(ui, Glyph::Refresh, "Refresh", &self.tip("Refresh", super::menus::Cmd::Refresh), true, false, true, toolbar::SMALL_BUTTON).clicked() {
                         self.reload(side);
                     }
                     if toolbar::icon_button(ui, Glyph::Up, "Up", "Up a folder (Backspace)", true, false, true, toolbar::SMALL_BUTTON).clicked() {
@@ -607,7 +607,7 @@ impl FtpApp {
                 }
             }
             if side == Side::Remote && one_file && connected {
-                if m.item("Open in Editor", "F4", true) {
+                if m.item("Open in Editor", &self.shortcut_for(Cmd::EditRemote), true) {
                     self.edit_remote(&sel[0], None);
                 }
                 let apps = self.editors_for(&sel[0].name);
@@ -630,8 +630,8 @@ impl FtpApp {
                 (Side::Remote, 1) => format!("Download \"{}\"", sel[0].name),
                 (Side::Remote, n) => format!("Download {n} Items"),
             };
-            let sc = if side == Side::Local { "Ctrl+U" } else { "Ctrl+D" };
-            if m.item(&label, sc, connected) {
+            let sc = self.shortcut_for(if side == Side::Local { Cmd::Upload } else { Cmd::Download });
+            if m.item(&label, &sc, connected) {
                 self.transfer_items(side, sel.clone());
             }
             m.separator();
@@ -639,32 +639,32 @@ impl FtpApp {
             if m.item("Copy Location", "", true) {
                 self.run(Cmd::CopyLocation, &ctx);
             }
-            if m.item("Properties", "Ctrl+I", true) {
+            if m.item("Properties", &self.shortcut_for(Cmd::Properties), true) {
                 self.show_info(side);
             }
             m.separator();
             // ---- change it
-            if m.item("Rename…", "F2", sel.len() == 1 && can) {
+            if m.item("Rename…", &self.shortcut_for(Cmd::Rename), sel.len() == 1 && can) {
                 self.run(Cmd::Rename, &ctx);
             }
-            if side == Side::Remote && m.item("Delete from Server…", "Delete", connected) {
+            if side == Side::Remote && m.item("Delete from Server…", &self.shortcut_for(Cmd::Delete), connected) {
                 self.run(Cmd::Delete, &ctx);
             }
             m.separator();
         }
         // ---- the folder
-        if m.item("Create New Folder…", &super::menus::shortcut_for(Cmd::NewFolder), can) {
+        if m.item("Create New Folder…", &self.shortcut_for(Cmd::NewFolder), can) {
             self.prompt = Some(Prompt::NewFolder(side, String::new()));
         }
-        if m.item("Reload", "F5", can) {
+        if m.item("Reload", &self.shortcut_for(Cmd::Refresh), can) {
             self.reload(side);
         }
-        if sel.is_empty() && m.item("Select All", "Ctrl+A", can) {
+        if sel.is_empty() && m.item("Select All", &self.shortcut_for(Cmd::SelectAll), can) {
             self.focus = side;
             self.run(Cmd::SelectAll, &ctx);
         }
         m.separator();
-        if m.check("Show Hidden Files", "Ctrl+H", self.s.show_hidden) {
+        if m.check("Show Hidden Files", &self.shortcut_for(Cmd::ToggleHidden), self.s.show_hidden) {
             self.toggle_hidden();
         }
     }

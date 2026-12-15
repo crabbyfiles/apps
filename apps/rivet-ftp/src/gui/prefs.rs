@@ -5,7 +5,6 @@ use rivet_look::prefs::{self, card, grid};
 use rivet_look::theme::{paint_tex, r_button};
 use rivet_look::{palette, windows};
 
-use super::menus::{Cmd, GLOBAL, LIST, shortcut_for};
 use super::*;
 use crate::settings::OnExists;
 
@@ -41,7 +40,7 @@ impl Page {
             Page::Transfers => "What happens when you send, edit or delete files",
             Page::Connections => "Your saved servers, and reaching them from a terminal",
             Page::Keys => "The keys you log in to servers with",
-            Page::Keyboard => "Keys and what they do",
+            Page::Keyboard => "Click a row to change its keys",
             Page::About => "",
         }
     }
@@ -385,12 +384,7 @@ impl FtpApp {
                     }
                 }
                 Page::Keyboard => {
-                    let mut rows: Vec<(&str, String)> = vec![("Move through the list", "Up / Down".into()), ("Extend the selection", "Shift+Up / Down".into()), ("Open a folder, or send a file across", "Enter".into())];
-                    for (_, _, c) in GLOBAL.iter().chain(LIST) {
-                        rows.push((cmd_label(*c), shortcut_for(*c)));
-                    }
-                    let keys: Vec<(&str, &str)> = rows.iter().map(|(w, k)| (*w, k.as_str())).collect();
-                    card(ui, "Keys", |ui| prefs::keys(ui, "ftp-keys", &keys));
+                    rivet_look::keys::page(ui, "ftp-keys", &mut self.s.keys, crate::keys::FIXED);
                 }
                 Page::About => prefs::about(ui, about_icon.as_ref(), "Rivet FTP", env!("CARGO_PKG_VERSION"), "Transfer files to and from your servers, side by side."),
             }
@@ -444,45 +438,4 @@ fn chip(ui: &mut egui::Ui, text: &str) {
             ui.ctx().copy_text(text.to_string());
         }
     });
-}
-
-fn cmd_label(c: Cmd) -> &'static str {
-    match c {
-        Cmd::NewConnection => "New connection",
-        Cmd::NewWindow => "New window",
-        Cmd::QuickConnect => "Quick connect",
-        Cmd::Disconnect => "Disconnect",
-        Cmd::Preferences => "Preferences",
-        Cmd::Quit => "Quit",
-        Cmd::SelectAll => "Select everything",
-        Cmd::Rename => "Rename",
-        Cmd::Delete => "Delete on the server",
-        Cmd::NewFolder => "New folder",
-        Cmd::ToggleMenubar => "Show or hide the menu bar",
-        Cmd::ToggleSidebar => "Show or hide saved connections",
-        Cmd::ToggleQueue => "Show or hide transfers",
-        Cmd::ToggleHidden => "Show or hide hidden files",
-        Cmd::Refresh => "Refresh",
-        Cmd::EditConnection => "Edit the connection",
-        Cmd::CopyLocation => "Copy the location",
-        Cmd::SortBy(_) => "Sort",
-        Cmd::SortReverse => "Reverse the order",
-        Cmd::EditRemote => "Open a server file in an editor",
-        Cmd::Properties => "Properties and permissions",
-        Cmd::Preview => "Preview (pictures, video, music, code)",
-        Cmd::NewTab => "New tab",
-        Cmd::CloseTab => "Close the tab",
-        Cmd::NextTab => "Next tab",
-        Cmd::PrevTab => "Previous tab",
-        Cmd::Up => "Up a folder",
-        Cmd::LocalHome => "Home folder",
-        Cmd::ServerHome => "Server home",
-        Cmd::SwitchPane => "Other pane",
-        Cmd::TypePath => "Type a path",
-        Cmd::Upload => "Upload the selection",
-        Cmd::Download => "Download the selection",
-        Cmd::ClearFinished => "Clear finished transfers",
-        Cmd::Shortcuts => "Keyboard shortcuts",
-        Cmd::About => "About",
-    }
 }

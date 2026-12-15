@@ -18,15 +18,16 @@ use rivet_look::dialog::{self, Answer, Question};
 use rivet_look::fonts::ui_font;
 use rivet_look::glyphs::Glyph;
 use rivet_look::icons::IconTheme;
+use rivet_look::keys::{Scope, take};
 use rivet_look::live::LiveLook;
 use rivet_look::quick::{QuickEvent, QuickPanel, QuickRow, QuickText, fuzzy_score};
 use rivet_look::search::SearchBox;
-use rivet_look::shortcut::take;
 use rivet_look::status::{Line, Lines};
 use rivet_look::theme::{r_md, r_xs, retro_ink, retro_line};
 use rivet_look::{empty, list, palette, sidebar, toolbar, widgets};
 use rivet_menu::{AppMenu, Menus, Placement};
 
+use crate::keys;
 use crate::places::{self, Place};
 use crate::prefs::{Page, Prefs};
 use crate::settings::{DarkPages, Settings, Side};
@@ -148,6 +149,57 @@ enum Cmd {
     Print,
     Properties,
     Back,
+    FindNext,
+    FindPrevious,
+    SelectAll,
+    FullScreen,
+    MenuBar,
+    QuickActions,
+    Preferences,
+    Keyboard,
+    About,
+    Quit,
+}
+
+/// The command each key's action runs: a key, the menus and Quick Actions all reach
+/// [DocsApp::run].
+const BINDINGS: &[(rivet_look::keys::Action, Cmd)] = &[
+    (keys::OPEN, Cmd::Open),
+    (keys::PRINT, Cmd::Print),
+    (keys::PROPERTIES, Cmd::Properties),
+    (keys::QUIT, Cmd::Quit),
+    (keys::SELECT_ALL, Cmd::SelectAll),
+    (keys::FIND, Cmd::Find),
+    (keys::FIND_NEXT, Cmd::FindNext),
+    (keys::FIND_PREVIOUS, Cmd::FindPrevious),
+    (keys::PREFERENCES, Cmd::Preferences),
+    (keys::SIDEBAR, Cmd::Sidebar),
+    (keys::SINGLE_PAGE, Cmd::Continuous),
+    (keys::STATUS_BAR, Cmd::StatusBar),
+    (keys::DARK_PAGES, Cmd::DarkPages),
+    (keys::FIT_WIDTH, Cmd::FitWidth),
+    (keys::ACTUAL_SIZE, Cmd::ActualSize),
+    (keys::FIT_PAGE, Cmd::FitPage),
+    (keys::ZOOM_IN, Cmd::ZoomIn),
+    (keys::ZOOM_OUT, Cmd::ZoomOut),
+    (keys::ROTATE_RIGHT, Cmd::RotateRight),
+    (keys::ROTATE_LEFT, Cmd::RotateLeft),
+    (keys::FULL_SCREEN, Cmd::FullScreen),
+    (keys::MENU_BAR, Cmd::MenuBar),
+    (keys::FIRST, Cmd::First),
+    (keys::LAST, Cmd::Last),
+    (keys::BACK, Cmd::Back),
+    (keys::QUICK_ACTIONS, Cmd::QuickActions),
+    (keys::KEYBOARD_SHORTCUTS, Cmd::Keyboard),
+    (keys::ABOUT, Cmd::About),
+];
+
+fn cmd_of(id: &str) -> Option<Cmd> {
+    BINDINGS.iter().find(|(a, _)| a.id == id).map(|(_, c)| *c)
+}
+
+fn action_of(cmd: Cmd) -> Option<&'static rivet_look::keys::Action> {
+    BINDINGS.iter().find(|(_, c)| *c == cmd).map(|(a, _)| a)
 }
 
 pub struct DocsApp {
@@ -185,6 +237,8 @@ pub struct DocsApp {
     asked: HashSet<Asked>,
     showing: HashSet<usize>,
     find: Find,
+    /// The window fills the screen (F11).
+    fullscreen: bool,
     selection: Option<Selection>,
     selecting: bool,
     hover_link: Option<String>,
@@ -259,6 +313,7 @@ impl DocsApp {
             asked: HashSet::new(),
             showing: HashSet::new(),
             find: Find::default(),
+            fullscreen: false,
             selection: None,
             selecting: false,
             hover_link: None,
@@ -676,7 +731,62 @@ impl DocsApp {
                     self.jump = None;
                 }
             }
+            Cmd::FindNext | Cmd::FindPrevious if self.find.hits.is_empty() => self.run(Cmd::Find),
+            Cmd::FindNext => self.find_step(true),
+            Cmd::FindPrevious => self.find_step(false),
+            Cmd::SelectAll => {
+                if let Some(n) = self.doc.as_ref().and_then(|d| d.texts.get(&self.current)).and_then(|t| t.0.as_ref()).map(|t| t.chars.len()).filter(|n| *n > 0) {
+                    self.selection = Some(Selection { page: self.current, anchor: 0, head: n - 1 });
+                }
+            }
+            Cmd::FullScreen => {
+                self.fullscreen = !self.fullscreen;
+                self.ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+            }
+            Cmd::MenuBar => self.toggle_menubar(),
+            Cmd::QuickActions => self.quick = Some(QuickPanel { query: String::new(), sel: 0, focus: true }),
+            Cmd::Preferences => self.open_prefs(Page::General),
+            Cmd::Keyboard => self.open_prefs(Page::Keyboard),
+            Cmd::About => self.open_prefs(Page::About),
+            Cmd::Quit => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
         }
+    }
+
+    /// The next match, or the one before, round the document.
+    fn find_step(&mut self, forward: bool) {
+        let n = self.find.hits.len();
+        if n == 0 {
+            return;
+        }
+        let i = self.find.current.map_or(0, |c| if forward { (c + 1) % n } else { (c + n - 1) % n });
+        self.go_to_hit(i);
+    }
+
+    /// The key a command has now, for menus and tooltips.
+    fn key_of(&self, cmd: Cmd) -> String {
+        action_of(cmd).map(|a| self.settings.keys.shown(a)).unwrap_or_default()
+    }
+
+    /// A tooltip's words, with the command's key now after them when it has one.
+    fn tip(&self, text: &str, cmd: Cmd) -> String {
+        match self.key_of(cmd) {
+            k if k.is_empty() => text.to_string(),
+            k => format!("{text} ({k})"),
+        }
+    }
+
+    /// A menu row that runs a command, with its key now beside it.
+    fn item(&mut self, m: &mut Menus, cmd: Cmd, enabled: bool) {
+        if let Some(a) = action_of(cmd)
+            && m.action(&self.settings.keys, a, enabled)
+        {
+            self.run(cmd);
+        }
+    }
+
+    /// A menu row with a check box in front.
+    fn check(&mut self, m: &mut Menus, cmd: Cmd, on: bool) -> bool {
+        action_of(cmd).is_some_and(|a| m.action_check(&self.settings.keys, a, on))
     }
 
     pub(crate) fn set_continuous(&mut self, on: bool) {
@@ -699,43 +809,30 @@ impl DocsApp {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        let (prefs, bar, quit) = ctx.input_mut(|i| (take(i, Modifiers::COMMAND, Key::Comma), take(i, Modifiers::COMMAND, Key::M), take(i, Modifiers::COMMAND, Key::Q)));
-        if quit {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-        }
-        if prefs {
-            self.open_prefs(Page::General);
-        }
-        if bar {
-            self.toggle_menubar();
-        }
-        if self.quick.is_some() || self.password.is_some() || self.properties || self.prefs.open {
-            return;
-        }
-        // Esc in an empty find box closes it; with something typed, the box clears it first.
-        if self.find.open && self.find.query.is_empty() && ctx.input_mut(|i| take(i, Modifiers::NONE, Key::Escape)) {
+        // While a panel, a dialog or Preferences has the keyboard, only Preferences, the menu
+        // bar, full screen and Quit work.
+        let busy = self.quick.is_some() || self.password.is_some() || self.properties || self.prefs.open;
+        if !busy && self.find.open && self.find.query.is_empty() && ctx.input_mut(|i| take(i, Modifiers::NONE, Key::Escape)) {
+            // Esc in an empty find box closes it; with something typed, the box clears it first.
             self.find.open = false;
         }
         let typing = ctx.egui_wants_keyboard_input();
-        let cmd = Modifiers::COMMAND;
-        let run = ctx.input_mut(keyed);
-        let quick = ctx.input_mut(|i| take(i, cmd | Modifiers::SHIFT, Key::P));
-        if quick {
-            self.quick = Some(QuickPanel { query: String::new(), sel: 0, focus: true });
+        let hits = self.settings.keys.take(ctx, |s| match s {
+            Scope::Window => true,
+            Scope::Browse => !busy && !typing,
+            Scope::Text => false,
+        });
+        for c in hits.into_iter().filter_map(cmd_of) {
+            if !busy || matches!(c, Cmd::Preferences | Cmd::MenuBar | Cmd::FullScreen | Cmd::Quit) {
+                self.run(c);
+            }
         }
-        for c in run {
-            self.run(c);
-        }
-        if typing {
+        if busy || typing {
             return;
         }
         let copy = ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy)));
         if copy && let Some(text) = self.selected_text() {
             ctx.copy_text(text);
-        }
-        let all = ctx.input_mut(|i| take(i, cmd, Key::A));
-        if all && let Some(n) = self.doc.as_ref().and_then(|d| d.texts.get(&self.current)).and_then(|t| t.0.as_ref()).map(|t| t.chars.len()).filter(|n| *n > 0) {
-            self.selection = Some(Selection { page: self.current, anchor: 0, head: n - 1 });
         }
         let esc = ctx.input_mut(|i| take(i, Modifiers::NONE, Key::Escape));
         if esc {
@@ -744,13 +841,6 @@ impl DocsApp {
             } else {
                 self.selection = None;
             }
-        }
-        let (home, end) = ctx.input_mut(|i| (take(i, cmd, Key::Home) || take(i, Modifiers::NONE, Key::Home), take(i, cmd, Key::End) || take(i, Modifiers::NONE, Key::End)));
-        if home {
-            self.run(Cmd::First);
-        }
-        if end {
-            self.run(Cmd::Last);
         }
     }
 
@@ -822,10 +912,10 @@ impl DocsApp {
         let doc = self.doc.as_ref().map(|d| (d.info.title.clone().filter(|t| t.len() < 80).unwrap_or_else(|| d.name()), d.path.display().to_string(), d.kind));
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = toolbar::SPACING;
-            if doc.is_some() && tool(ui, Glyph::Sidebar, "Sidebar (F9)", true, false).clicked() {
+            if doc.is_some() && tool(ui, Glyph::Sidebar, &self.tip("Sidebar", Cmd::Sidebar), true, false).clicked() {
                 self.run(Cmd::Sidebar);
             }
-            if tool(ui, Glyph::Open, "Open a document (Ctrl+O)", !self.chooser.busy(), false).clicked() {
+            if tool(ui, Glyph::Open, &self.tip("Open a document", Cmd::Open), !self.chooser.busy(), false).clicked() {
                 self.pick();
             }
             if let Some((name, path, _)) = &doc {
@@ -844,7 +934,7 @@ impl DocsApp {
                     rivet_menu::hamburger(ui, "Menu", |m| self.menus(m, &ctx));
                 }
                 if let Some((_, _, kind)) = doc {
-                    if tool(ui, Glyph::Find, "Find (Ctrl+F)", true, self.find.open).clicked() {
+                    if tool(ui, Glyph::Find, &self.tip("Find", Cmd::Find), true, self.find.open).clicked() {
                         if self.find.open {
                             self.find.open = false;
                         } else {
@@ -857,7 +947,7 @@ impl DocsApp {
                     if tool(ui, Glyph::SinglePage, "Single Page: one page at a time, instead of a scroll", true, !self.continuous).clicked() {
                         self.run(Cmd::Continuous);
                     }
-                    if tool(ui, Glyph::RotateRight, "Rotate (Ctrl+R)", true, false).clicked() {
+                    if tool(ui, Glyph::RotateRight, &self.tip("Rotate", Cmd::RotateRight), true, false).clicked() {
                         self.run(Cmd::RotateRight);
                     }
                 }
@@ -891,7 +981,7 @@ impl DocsApp {
             ui.label(egui::RichText::new(format!("of {n}")).color(v.weak_text_color()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = toolbar::SPACING;
-                if tool(ui, Glyph::ZoomIn, "Zoom In (Ctrl+Plus)", true, false).clicked() {
+                if tool(ui, Glyph::ZoomIn, &self.tip("Zoom In", Cmd::ZoomIn), true, false).clicked() {
                     self.run(Cmd::ZoomIn);
                 }
                 let label = match self.zoom {
@@ -901,7 +991,7 @@ impl DocsApp {
                 };
                 let chevron = self.icons.symbol(&ctx, &["pan-down-symbolic", "go-down-symbolic"], 12.0);
                 toolbar::choice_button(ui, &label, chevron.as_ref(), "Zoom", |ui| self.zoom_items(&mut Menus::popup(ui)));
-                if tool(ui, Glyph::ZoomOut, "Zoom Out (Ctrl+Minus)", true, false).clicked() {
+                if tool(ui, Glyph::ZoomOut, &self.tip("Zoom Out", Cmd::ZoomOut), true, false).clicked() {
                     self.run(Cmd::ZoomOut);
                 }
                 ui.add_space(toolbar::GROUP_GAP);
@@ -915,25 +1005,21 @@ impl DocsApp {
 
     /// The zoom's choices: the menus' View > Zoom and the toolbar's zoom button.
     fn zoom_items(&mut self, m: &mut Menus) {
-        if m.radio("Fit Width", "Ctrl+0", self.zoom == Zoom::Width) {
+        if m.radio("Fit Width", &self.key_of(Cmd::FitWidth), self.zoom == Zoom::Width) {
             self.run(Cmd::FitWidth);
         }
-        if m.radio("Fit Page", "Ctrl+2", self.zoom == Zoom::Page) {
+        if m.radio("Fit Page", &self.key_of(Cmd::FitPage), self.zoom == Zoom::Page) {
             self.run(Cmd::FitPage);
         }
         m.separator();
         for s in ZOOMS {
-            if m.radio(&format!("{:.0} %", s * 100.0), if s == 1.0 { "Ctrl+1" } else { "" }, self.zoom == Zoom::Scale(s)) {
+            if m.radio(&format!("{:.0} %", s * 100.0), &if s == 1.0 { self.key_of(Cmd::ActualSize) } else { String::new() }, self.zoom == Zoom::Scale(s)) {
                 self.set_zoom(Zoom::Scale(s));
             }
         }
         m.separator();
-        if m.item("Zoom In", "Ctrl+Plus", true) {
-            self.run(Cmd::ZoomIn);
-        }
-        if m.item("Zoom Out", "Ctrl+Minus", true) {
-            self.run(Cmd::ZoomOut);
-        }
+        self.item(m, Cmd::ZoomIn, true);
+        self.item(m, Cmd::ZoomOut, true);
     }
 
     /// The app's menus, written once: the menu bar, the toolbar's menu button, or the panel's
@@ -942,20 +1028,14 @@ impl DocsApp {
         let has = self.doc.is_some();
         let pdf = self.doc.as_ref().is_some_and(|d| d.kind == Kind::Pdf);
         m.menu("File", |m| {
-            if m.item("Open…", "Ctrl+O", !self.chooser.busy()) {
-                self.run(Cmd::Open);
-            }
-            if m.item("Print…", "Ctrl+P", pdf && self.can_print && !self.printing) {
-                self.run(Cmd::Print);
-            }
+            let busy = self.chooser.busy();
+            self.item(m, Cmd::Open, !busy);
+            let print = pdf && self.can_print && !self.printing;
+            self.item(m, Cmd::Print, print);
             m.separator();
-            if m.item("Properties", "Alt+Enter", has) {
-                self.run(Cmd::Properties);
-            }
+            self.item(m, Cmd::Properties, has);
             m.separator();
-            if m.item("Quit", "Ctrl+Q", true) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+            self.item(m, Cmd::Quit, true);
         });
         m.menu("Edit", |m| {
             if m.item("Copy", "Ctrl+C", self.selection.is_some())
@@ -963,22 +1043,26 @@ impl DocsApp {
             {
                 ctx.copy_text(text);
             }
-            if m.item("Find", "Ctrl+F", has) {
-                self.run(Cmd::Find);
-            }
+            self.item(m, Cmd::SelectAll, has);
             m.separator();
-            if m.item("Preferences", "Ctrl+,", true) {
-                self.open_prefs(Page::General);
-            }
+            self.item(m, Cmd::Find, has);
+            let hits = !self.find.hits.is_empty();
+            self.item(m, Cmd::FindNext, hits);
+            self.item(m, Cmd::FindPrevious, hits);
+            m.separator();
+            self.item(m, Cmd::Preferences, true);
         });
         m.menu("View", |m| {
-            if m.check("Sidebar", "F9", self.sidebar != Side::Hidden) && has {
+            let side = self.sidebar != Side::Hidden;
+            if self.check(m, Cmd::Sidebar, side) && has {
                 self.run(Cmd::Sidebar);
             }
-            if m.check("Single Page", "", !self.continuous) {
+            let single = !self.continuous;
+            if self.check(m, Cmd::Continuous, single) {
                 self.run(Cmd::Continuous);
             }
-            if m.check("Status Bar", "", self.settings.show_statusbar) {
+            let status = self.settings.show_statusbar;
+            if self.check(m, Cmd::StatusBar, status) {
                 self.run(Cmd::StatusBar);
             }
             m.menu("Dark Pages", |m| {
@@ -991,39 +1075,29 @@ impl DocsApp {
             });
             m.separator();
             m.menu("Zoom", |m| self.zoom_items(m));
-            if m.item("Rotate Right", "Ctrl+R", has) {
-                self.run(Cmd::RotateRight);
-            }
-            if m.item("Rotate Left", "Ctrl+Shift+R", has) {
-                self.run(Cmd::RotateLeft);
+            self.item(m, Cmd::RotateRight, has);
+            self.item(m, Cmd::RotateLeft, has);
+            let full = self.fullscreen;
+            if self.check(m, Cmd::FullScreen, full) {
+                self.run(Cmd::FullScreen);
             }
             m.separator();
-            if m.item("Quick Actions", "Ctrl+Shift+P", true) {
-                self.quick = Some(QuickPanel { query: String::new(), sel: 0, focus: true });
-            }
+            self.item(m, Cmd::QuickActions, true);
             // On a panel's App Menu the window has no bar to show.
-            if !m.recording() && m.check("Show Menu Bar", rivet_menu::bar::SHORTCUT, self.settings.show_menubar) {
+            let bar = self.settings.show_menubar;
+            if !m.recording() && self.check(m, Cmd::MenuBar, bar) {
                 self.toggle_menubar();
             }
         });
         m.menu("Go", |m| {
-            if m.item("First Page", "Home", has) {
-                self.run(Cmd::First);
-            }
-            if m.item("Last Page", "End", has) {
-                self.run(Cmd::Last);
-            }
-            if m.item("Back", "Alt+Left", !self.history.is_empty()) {
-                self.run(Cmd::Back);
-            }
+            self.item(m, Cmd::First, has);
+            self.item(m, Cmd::Last, has);
+            let back = !self.history.is_empty();
+            self.item(m, Cmd::Back, back);
         });
         m.menu("Help", |m| {
-            if m.item("Keyboard Shortcuts", "", true) {
-                self.open_prefs(Page::Keyboard);
-            }
-            if m.item("About Rivet Reader", "", true) {
-                self.open_prefs(Page::About);
-            }
+            self.item(m, Cmd::Keyboard, true);
+            self.item(m, Cmd::About, true);
         });
     }
 
@@ -1043,18 +1117,12 @@ impl DocsApp {
                 edit.request_focus();
             }
             let n = self.find.hits.len();
-            let step = |app: &mut DocsApp, forward: bool| {
-                if n == 0 {
-                    return;
-                }
-                let i = app.find.current.map_or(0, |c| if forward { (c + 1) % n } else { (c + n - 1) % n });
-                app.go_to_hit(i);
-            };
-            if tool(ui, Glyph::Up, "Previous (Shift+Enter)", n > 0, false).clicked() || (enter && back) {
-                step(self, false);
+            let tip = |text: &str, fixed: &str, k: String| if k.is_empty() { format!("{text} ({fixed})") } else { format!("{text} ({fixed}, {k})") };
+            if tool(ui, Glyph::Up, &tip("Previous", "Shift+Enter", self.key_of(Cmd::FindPrevious)), n > 0, false).clicked() || (enter && back) {
+                self.find_step(false);
             }
-            if tool(ui, Glyph::Down, "Next (Enter)", n > 0, false).clicked() || (enter && !back) {
-                step(self, true);
+            if tool(ui, Glyph::Down, &tip("Next", "Enter", self.key_of(Cmd::FindNext)), n > 0, false).clicked() || (enter && !back) {
+                self.find_step(true);
             }
             if toggle(ui, "Match Case", "Match upper and lower case", self.find.match_case).clicked() {
                 self.find.match_case = !self.find.match_case;
@@ -1647,39 +1715,43 @@ impl DocsApp {
         let Some(mut panel) = self.quick.take() else { return };
         let q = panel.query.trim().to_string();
         let n = self.doc.as_ref().map_or(0, |d| d.sizes.len());
-        let mut cmds: Vec<(String, String, &str, Cmd)> = Vec::new();
+        let mut cmds: Vec<(String, String, String, Cmd)> = Vec::new();
         if let Ok(p) = q.parse::<usize>()
             && (1..=n).contains(&p)
         {
-            cmds.push(("Go".into(), format!("Go to Page {p}"), "", Cmd::Page(p - 1)));
+            cmds.push(("Go".into(), format!("Go to Page {p}"), String::new(), Cmd::Page(p - 1)));
         }
-        let mut list: Vec<(&str, &str, &str, Cmd)> = vec![("File", "Open…", "Ctrl+O", Cmd::Open)];
+        let mut list: Vec<(&str, Cmd)> = vec![("File", Cmd::Open)];
         if n > 0 {
             list.extend([
-                ("Go", "First Page", "Home", Cmd::First),
-                ("Go", "Last Page", "End", Cmd::Last),
-                ("Go", "Back", "Alt+Left", Cmd::Back),
-                ("Zoom", "Fit Width", "Ctrl+0", Cmd::FitWidth),
-                ("Zoom", "Fit Page", "Ctrl+2", Cmd::FitPage),
-                ("Zoom", "Actual Size", "Ctrl+1", Cmd::ActualSize),
-                ("Zoom", "Zoom In", "Ctrl+Plus", Cmd::ZoomIn),
-                ("Zoom", "Zoom Out", "Ctrl+Minus", Cmd::ZoomOut),
-                ("View", "Rotate Right", "Ctrl+R", Cmd::RotateRight),
-                ("View", "Rotate Left", "Ctrl+Shift+R", Cmd::RotateLeft),
-                ("View", "Single Page", "", Cmd::Continuous),
-                ("View", "Sidebar", "F9", Cmd::Sidebar),
-                ("View", "Status Bar", "", Cmd::StatusBar),
-                ("Find", "Find", "Ctrl+F", Cmd::Find),
-                ("File", "Properties", "Alt+Enter", Cmd::Properties),
+                ("Go", Cmd::First),
+                ("Go", Cmd::Last),
+                ("Go", Cmd::Back),
+                ("Zoom", Cmd::FitWidth),
+                ("Zoom", Cmd::FitPage),
+                ("Zoom", Cmd::ActualSize),
+                ("Zoom", Cmd::ZoomIn),
+                ("Zoom", Cmd::ZoomOut),
+                ("View", Cmd::RotateRight),
+                ("View", Cmd::RotateLeft),
+                ("View", Cmd::Continuous),
+                ("View", Cmd::Sidebar),
+                ("View", Cmd::StatusBar),
+                ("Find", Cmd::Find),
+                ("Find", Cmd::FindNext),
+                ("Find", Cmd::FindPrevious),
+                ("Edit", Cmd::SelectAll),
+                ("File", Cmd::Properties),
             ]);
             if self.doc.as_ref().is_some_and(|d| d.kind == Kind::Pdf) {
-                list.push(("View", "Dark Pages", "", Cmd::DarkPages));
+                list.push(("View", Cmd::DarkPages));
                 if self.can_print {
-                    list.push(("File", "Print…", "Ctrl+P", Cmd::Print));
+                    list.push(("File", Cmd::Print));
                 }
             }
         }
-        cmds.extend(list.into_iter().map(|(g, l, k, c)| (g.to_string(), l.to_string(), k, c)));
+        list.extend([("View", Cmd::FullScreen), ("View", Cmd::MenuBar), ("Window", Cmd::Preferences), ("Window", Cmd::Keyboard), ("Window", Cmd::About), ("File", Cmd::Quit)]);
+        cmds.extend(list.into_iter().filter_map(|(g, c)| action_of(c).map(|a| (g.to_string(), a.label.to_string(), self.settings.keys.shown(a), c))));
         let mut ranked: Vec<(i32, QuickRow, Cmd)> = cmds
             .into_iter()
             .filter_map(|(g, l, k, c)| {
@@ -1687,10 +1759,12 @@ impl DocsApp {
                     Cmd::Continuous => Some(!self.continuous),
                     Cmd::DarkPages => Some(self.dark_pages.is_some()),
                     Cmd::StatusBar => Some(self.settings.show_statusbar),
+                    Cmd::FullScreen => Some(self.fullscreen),
+                    Cmd::MenuBar => Some(self.settings.show_menubar),
                     _ => None,
                 };
                 let s = fuzzy_score(&l, &q).or_else(|| fuzzy_score(&format!("{g} {l}"), &q).map(|v| v - 200))?;
-                Some((s, QuickRow::Command { group: g, label: l, keys: k.to_string(), state }, c))
+                Some((s, QuickRow::Command { group: g, label: l, keys: k, state }, c))
             })
             .collect();
         // The outline's entries, by name.
@@ -1744,6 +1818,7 @@ impl eframe::App for DocsApp {
             self.drops = true;
             rivet_kit::wldrop::start_for(frame, &ctx);
         }
+        self.look.set_fonts(&ctx, "", "", "");
         self.look.set_style(self.settings.look.style);
         let choice = self.settings.look.choice();
         self.look.frame(&ctx, &choice, self.live());
@@ -1823,50 +1898,5 @@ impl eframe::App for DocsApp {
                 ctx.request_repaint();
             }
         }
-    }
-}
-
-/// The commands this frame's keys ask for. Each key needs exactly its modifiers, so
-/// Ctrl+Shift+P (Quick Actions) isn't Print and Ctrl+Shift+R isn't Rotate Right.
-fn keyed(i: &mut egui::InputState) -> Vec<Cmd> {
-    let cmd = Modifiers::COMMAND;
-    let keys = [
-        (cmd, Key::O, Cmd::Open),
-        (cmd, Key::F, Cmd::Find),
-        (cmd, Key::P, Cmd::Print),
-        (cmd, Key::Plus, Cmd::ZoomIn),
-        (cmd, Key::Equals, Cmd::ZoomIn),
-        (cmd, Key::Minus, Cmd::ZoomOut),
-        (cmd, Key::Num0, Cmd::FitWidth),
-        (cmd, Key::Num1, Cmd::ActualSize),
-        (cmd, Key::Num2, Cmd::FitPage),
-        (cmd, Key::R, Cmd::RotateRight),
-        (cmd | Modifiers::SHIFT, Key::R, Cmd::RotateLeft),
-        (Modifiers::NONE, Key::F9, Cmd::Sidebar),
-        (Modifiers::ALT, Key::ArrowLeft, Cmd::Back),
-        (Modifiers::ALT, Key::Enter, Cmd::Properties),
-    ];
-    keys.into_iter().filter(|(m, k, _)| take(i, *m, *k)).map(|(_, _, c)| c).collect()
-}
-
-#[cfg(test)]
-mod key_tests {
-    use super::*;
-
-    fn press(key: Key, modifiers: Modifiers) -> egui::InputState {
-        let mut i = egui::InputState::default();
-        i.events.push(egui::Event::Key { key, physical_key: None, pressed: true, repeat: false, modifiers });
-        i
-    }
-
-    #[test]
-    fn shifted_keys_are_not_their_plain_ones() {
-        let cs = Modifiers::COMMAND | Modifiers::SHIFT;
-        let mut i = press(Key::P, cs);
-        assert_eq!(keyed(&mut i), [], "Ctrl+Shift+P is Quick Actions, not Print");
-        assert!(take(&mut i, cs, Key::P));
-        assert_eq!(keyed(&mut press(Key::P, Modifiers::COMMAND)), [Cmd::Print]);
-        assert_eq!(keyed(&mut press(Key::R, cs)), [Cmd::RotateLeft]);
-        assert_eq!(keyed(&mut press(Key::R, Modifiers::COMMAND)), [Cmd::RotateRight]);
     }
 }

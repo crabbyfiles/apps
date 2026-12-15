@@ -1,0 +1,5 @@
+- **Your own keys.** Preferences' Keyboard page lists every action with its keys, and any of them can be changed: click a row and press the new keys. Reset puts one back, Reset All puts them all back, and the menus and Quick Actions show the keys you chose.
+- **Ctrl+W closes the window and Ctrl+Q quits.** Closing the window leaves Recap in the tray, still recording if a meeting is. Quitting closes the tray too; during a recording it asks first, and keeps what was recorded.
+- **Quick Actions** (Ctrl+Shift+P) runs any action by its name, and F1 or Ctrl+? opens the Keyboard page.
+- Ctrl+K no longer finds a meeting: Ctrl+P does, as the Meeting menu always said.
+- Keys with Ctrl no longer fire when Shift is held too, and letters follow your keyboard layout.

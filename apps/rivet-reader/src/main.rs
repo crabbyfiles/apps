@@ -2,6 +2,7 @@
 //! this is the window around them.
 
 mod gui;
+mod keys;
 mod places;
 mod prefs;
 mod settings;

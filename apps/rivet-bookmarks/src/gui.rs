@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::SystemTime;
 
-use eframe::egui::{self, Align2, Color32, Key, Modifiers, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
+use eframe::egui::{self, Align2, Color32, Key, Pos2, Rect, Sense, Stroke, StrokeKind, Vec2};
 use rivet_look::a11y::{Access, Role};
 use rivet_look::fonts::ui_font;
 use rivet_look::icons::IconTheme;
+use rivet_look::keys::Scope;
 use rivet_look::live::LiveLook;
 use rivet_look::palette::mix;
 use rivet_look::quick::{QuickEvent, QuickPanel, QuickRow, QuickText, fuzzy_score};
@@ -24,6 +25,7 @@ use rivet_xdg::portal::{Ask, Filter};
 
 use crate::icons::{self, Fetcher};
 use crate::import;
+use crate::keys;
 use crate::store::{self, Book, Group, Link, Settings};
 
 pub const ICON: rivet_look::app_icon::AppIcon = rivet_look::app_icon::AppIcon { program: "rivet-bookmarks", retro: include_str!("../data/rivet-bookmarks.svg"), modern: include_str!("../data/rivet-bookmarks-modern.svg") };
@@ -77,6 +79,51 @@ enum Removal {
     Group(usize),
 }
 
+/// What a key, a menu row or Quick Actions can ask for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Cmd {
+    AddLink,
+    AddGroup,
+    EditLink,
+    RemoveLink,
+    Import,
+    Export,
+    OpenStartPage,
+    Preferences,
+    CloseWindow,
+    Quit,
+    QuickOpen,
+    Find,
+    MenuBar,
+    QuickActions,
+    KeyboardShortcuts,
+    About,
+}
+
+/// Each action and the command it runs.
+const BINDINGS: &[(rivet_look::keys::Action, Cmd)] = &[
+    (keys::ADD_LINK, Cmd::AddLink),
+    (keys::ADD_GROUP, Cmd::AddGroup),
+    (keys::EDIT_LINK, Cmd::EditLink),
+    (keys::REMOVE_LINK, Cmd::RemoveLink),
+    (keys::IMPORT, Cmd::Import),
+    (keys::EXPORT, Cmd::Export),
+    (keys::OPEN_START_PAGE, Cmd::OpenStartPage),
+    (keys::PREFERENCES, Cmd::Preferences),
+    (keys::CLOSE_WINDOW, Cmd::CloseWindow),
+    (keys::QUIT, Cmd::Quit),
+    (keys::QUICK_OPEN, Cmd::QuickOpen),
+    (keys::FIND, Cmd::Find),
+    (keys::MENU_BAR, Cmd::MenuBar),
+    (keys::QUICK_ACTIONS, Cmd::QuickActions),
+    (keys::KEYBOARD_SHORTCUTS, Cmd::KeyboardShortcuts),
+    (keys::ABOUT, Cmd::About),
+];
+
+fn cmd_of(id: &str) -> Option<Cmd> {
+    BINDINGS.iter().find(|(a, _)| a.id == id).map(|(_, c)| *c)
+}
+
 pub struct BookmarksApp {
     pub(crate) look: LiveLook,
     shot: Option<rivet_kit::Shot>,
@@ -92,6 +139,8 @@ pub struct BookmarksApp {
     focus_filter: bool,
     sel: Option<(usize, usize)>,
     quick: Option<QuickPanel>,
+    /// Quick Actions (Ctrl+Shift+P), while it's open.
+    actions: Option<QuickPanel>,
     editor: Option<Editor>,
     editor_win: WinState,
     group_editor: Option<GroupEditor>,
@@ -166,6 +215,7 @@ impl BookmarksApp {
             focus_filter: false,
             sel: None,
             quick: None,
+            actions: None,
             editor: None,
             editor_win: WinState::new(71, Vec2::new(460.0, 470.0)),
             group_editor: None,
@@ -475,39 +525,22 @@ impl BookmarksApp {
         }
     }
 
+    /// The keys, while no editor, question or quick panel is up; Edit Link, Remove Link and the
+    /// arrows only while no text field has the keyboard.
     fn keys(&mut self, ctx: &egui::Context) {
-        if self.editor.is_some() || self.group_editor.is_some() || self.quick.is_some() || self.confirm_group.is_some() {
+        if self.editor.is_some() || self.group_editor.is_some() || self.quick.is_some() || self.actions.is_some() || self.confirm_group.is_some() {
             return;
         }
         let typing = ctx.memory(|m| m.focused().is_some());
-        let (p, f, n, comma, enter, del, f2, esc, bar) = ctx.input_mut(|i| {
-            (
-                i.consume_key(Modifiers::COMMAND, Key::P),
-                i.consume_key(Modifiers::COMMAND, Key::F),
-                i.consume_key(Modifiers::COMMAND, Key::N),
-                i.consume_key(Modifiers::COMMAND, Key::Comma),
-                i.key_pressed(Key::Enter),
-                !typing && i.consume_key(Modifiers::NONE, Key::Delete),
-                i.consume_key(Modifiers::NONE, Key::F2),
-                i.key_pressed(Key::Escape),
-                i.consume_key(Modifiers::COMMAND, Key::M),
-            )
+        let hits = self.s.keys.take(ctx, |s| match s {
+            Scope::Window => true,
+            Scope::Browse => !typing,
+            Scope::Text => false,
         });
-        if bar {
-            self.toggle_menubar();
+        for cmd in hits.into_iter().filter_map(cmd_of) {
+            self.run(cmd);
         }
-        if p {
-            self.quick = Some(QuickPanel::new());
-        }
-        if f {
-            self.focus_filter = true;
-        }
-        if n {
-            self.new_link(self.sel.map(|s| s.0).unwrap_or(0));
-        }
-        if comma {
-            self.prefs_open = true;
-        }
+        let (enter, esc) = ctx.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
         if esc && !self.filter.is_empty() {
             self.filter.clear();
         }
@@ -521,14 +554,6 @@ impl BookmarksApp {
         }
         if typing {
             return;
-        }
-        if let Some(at) = self.sel {
-            if del {
-                self.remove_link(at);
-            }
-            if f2 {
-                self.edit_link(at);
-            }
         }
         let (left, right, up, down) = ctx.input(|i| (i.key_pressed(Key::ArrowLeft), i.key_pressed(Key::ArrowRight), i.key_pressed(Key::ArrowUp), i.key_pressed(Key::ArrowDown)));
         if shown.is_empty() || !(left || right || up || down) {
@@ -590,7 +615,7 @@ impl BookmarksApp {
                 let width = (ui.available_width() - others).clamp(120.0, 420.0);
                 rivet_look::search::SearchBox::new(&mut self.filter, "bookmarks-search", "Search bookmarks").width(width).icon(find.as_ref()).focus(std::mem::take(&mut self.focus_filter)).show(ui);
                 ui.add_space(toolbar::GROUP_GAP);
-                if toolbar::icon_button(ui, add_link.as_ref(), "Add Link", "Add Link (Ctrl+N)", true, false, true, toolbar::BUTTON).clicked() {
+                if toolbar::icon_button(ui, add_link.as_ref(), "Add Link", &self.tip("Add Link", &keys::ADD_LINK), true, false, true, toolbar::BUTTON).clicked() {
                     self.new_link(self.sel.map(|s| s.0).unwrap_or(0));
                 }
                 if toolbar::icon_button(ui, add_group.as_ref(), "Add Group", "Add Group", true, false, true, toolbar::BUTTON).clicked() {
@@ -608,50 +633,98 @@ impl BookmarksApp {
     /// The menus, written once: the hamburger, the menu bar and the panel's App Menu draw them.
     pub(crate) fn menus(&mut self, m: &mut rivet_menu::Menus) {
         m.menu("Bookmarks", |m| {
-            if m.item("Add Link", "Ctrl+N", true) {
-                self.new_link(self.sel.map(|s| s.0).unwrap_or(0));
-            }
-            if m.item("Add Group", "", true) {
-                self.group_editor = Some(GroupEditor { at: None, name: String::new(), icon: String::new(), focus: true });
-            }
+            self.item(m, &keys::ADD_LINK, true);
+            self.item(m, &keys::ADD_GROUP, true);
             m.separator();
-            if m.item("Import Bookmarks File…", "", true) {
-                self.chooser.ask(Pick::Import, Ask::open("Import Bookmarks").filter(Filter::new("Bookmarks").exts(&["html", "htm"])));
-            }
-            if m.item("Export for a Browser…", "", true) {
-                self.chooser.ask(Pick::ExportHtml, Ask::save("Export Bookmarks", "bookmarks.html"));
-            }
+            self.item(m, &keys::IMPORT, true);
+            self.item(m, &keys::EXPORT, true);
             m.separator();
-            if m.item("Open the Start Page", "", true) {
-                self.open_start_page();
-            }
+            self.item(m, &keys::OPEN_START_PAGE, true);
             m.separator();
-            if m.item("Preferences", "Ctrl+,", true) {
-                self.prefs_open = true;
-            }
+            self.item(m, &keys::PREFERENCES, true);
+            m.separator();
+            self.item(m, &keys::CLOSE_WINDOW, true);
+            self.item(m, &keys::QUIT, true);
         });
         m.menu("View", |m| {
-            if m.item("Find a Bookmark…", "Ctrl+P", true) {
-                self.quick = Some(QuickPanel::new());
-            }
-            if m.item("Search", "Ctrl+F", true) {
-                self.focus_filter = true;
-            }
+            self.item(m, &keys::QUICK_OPEN, true);
+            self.item(m, &keys::FIND, true);
             m.separator();
-            if m.check("Menu Bar", rivet_menu::bar::SHORTCUT, self.s.show_menubar) {
+            if m.action_check(&self.s.keys, &keys::MENU_BAR, self.s.show_menubar) {
                 self.toggle_menubar();
             }
         });
         m.menu("Help", |m| {
-            if m.item("Keyboard Shortcuts", "", true) {
+            self.item(m, &keys::QUICK_ACTIONS, true);
+            self.item(m, &keys::KEYBOARD_SHORTCUTS, true);
+            self.item(m, &keys::ABOUT, true);
+        });
+    }
+
+    /// A menu row for an action, with the key it has now.
+    fn item(&mut self, m: &mut rivet_menu::Menus, a: &rivet_look::keys::Action, enabled: bool) {
+        let Some(cmd) = cmd_of(a.id) else { return };
+        if m.action(&self.s.keys, a, enabled) {
+            self.run(cmd);
+        }
+    }
+
+    /// Does what a key, a menu row or Quick Actions asked.
+    fn run(&mut self, cmd: Cmd) {
+        match cmd {
+            Cmd::AddLink => self.new_link(self.sel.map(|s| s.0).unwrap_or(0)),
+            Cmd::AddGroup => self.group_editor = Some(GroupEditor { at: None, name: String::new(), icon: String::new(), focus: true }),
+            Cmd::EditLink => {
+                if let Some(at) = self.sel {
+                    self.edit_link(at);
+                }
+            }
+            Cmd::RemoveLink => {
+                if let Some(at) = self.sel {
+                    self.remove_link(at);
+                }
+            }
+            Cmd::Import => self.chooser.ask(Pick::Import, Ask::open("Import Bookmarks").filter(Filter::new("Bookmarks").exts(&["html", "htm"]))),
+            Cmd::Export => self.chooser.ask(Pick::ExportHtml, Ask::save("Export Bookmarks", "bookmarks.html")),
+            Cmd::OpenStartPage => self.open_start_page(),
+            Cmd::Preferences => self.prefs_open = true,
+            Cmd::CloseWindow | Cmd::Quit => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Cmd::QuickOpen => self.quick = Some(QuickPanel::new()),
+            Cmd::Find => self.focus_filter = true,
+            Cmd::MenuBar => self.toggle_menubar(),
+            Cmd::QuickActions => self.actions = Some(QuickPanel::new()),
+            Cmd::KeyboardShortcuts => {
                 self.prefs_open = true;
                 self.prefs_page = crate::prefs::Page::Keyboard;
             }
-            if m.item("About Rivet Bookmarks", "", true) {
+            Cmd::About => {
                 self.prefs_open = true;
                 self.prefs_page = crate::prefs::Page::About;
             }
-        });
+        }
+    }
+
+    /// Quick Actions, while it's open: every action, run by its name.
+    fn quick_actions(&mut self, ctx: &egui::Context) {
+        let Some(mut panel) = self.actions.take() else { return };
+        let bar = self.s.show_menubar;
+        match rivet_look::keys::quick_actions(ctx, &mut panel, &self.s.keys, &[keys::QUICK_ACTIONS.id], |a| (a.id == keys::MENU_BAR.id).then_some(bar)) {
+            Some(rivet_look::keys::Quick::Run(id)) => {
+                if let Some(cmd) = cmd_of(id) {
+                    self.run(cmd);
+                }
+            }
+            Some(rivet_look::keys::Quick::Close) => {}
+            None => self.actions = Some(panel),
+        }
+    }
+
+    /// A tooltip's words, with the action's key after them when it has one.
+    fn tip(&self, text: &str, a: &rivet_look::keys::Action) -> String {
+        match self.s.keys.shown(a) {
+            k if k.is_empty() => text.to_string(),
+            k => format!("{text} ({k})"),
+        }
     }
 
     fn toggle_menubar(&mut self) {
@@ -1371,6 +1444,7 @@ impl eframe::App for BookmarksApp {
         self.confirm_window(&ctx);
         self.prefs_window(&ctx);
         self.quick_panel(&ctx);
+        self.quick_actions(&ctx);
         rivet_look::crash::show_unseen(&ctx, &crate::CRASH);
         if let Some(shot) = self.shot.as_mut() {
             shot.step(&ctx);

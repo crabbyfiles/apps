@@ -2,7 +2,7 @@
 //! Keyboard, then About apart at the bottom.
 
 use eframe::egui::{self, Vec2};
-use rivet_look::prefs::{self, card};
+use rivet_look::prefs;
 use rivet_look::windows::WinState;
 
 use crate::gui::SnipApp;
@@ -48,34 +48,6 @@ impl Page {
     }
 }
 
-/// The keys, for the Keyboard page. Keep it in step with `SnipApp::shortcuts` and the menus.
-const KEYS: &[(&str, &str)] = &[
-    ("Copy the picture", "Ctrl+C"),
-    ("Save", "Ctrl+S"),
-    ("Save as", "Ctrl+Shift+S"),
-    ("Open a picture", "Ctrl+O"),
-    ("Paste a picture", "Ctrl+V"),
-    ("Undo", "Ctrl+Z"),
-    ("Redo", "Ctrl+Shift+Z"),
-    ("Remove the selected mark", "Delete"),
-    ("Select", "V"),
-    ("Crop", "C"),
-    ("Arrow", "A"),
-    ("Line", "L"),
-    ("Box", "R"),
-    ("Oval", "O"),
-    ("Pen", "P"),
-    ("Highlighter", "H"),
-    ("Text", "T"),
-    ("Number", "N"),
-    ("Blur", "B"),
-    ("Zoom to fit", "Ctrl+0"),
-    ("Actual size", "Ctrl+1"),
-    ("Show or hide the menu bar", "Ctrl+M"),
-    ("Preferences", "Ctrl+,"),
-    ("Close", "Ctrl+W or Ctrl+Q"),
-];
-
 /// Whether Preferences is open, on which page, and its window.
 pub struct Prefs {
     pub open: bool,
@@ -105,12 +77,15 @@ impl SnipApp {
         let app_icon = rivet_look::app_icon::texture(ctx, &crate::gui::ICON, 192);
         let palette = self.look.palette().cloned();
         let before = self.s.look;
+        let mut keys_changed = false;
         let mut win = std::mem::replace(&mut self.prefs.win, WinState::new(48, Vec2::ZERO));
         let shown = prefs::show(ctx, &mut win, &tabs, Page::ALL.iter().position(|p| *p == page).unwrap_or(0), page != Page::About, |ui| match page {
             Page::Appearance => {
                 prefs::appearance(ui, palette.as_ref(), &mut self.s.look);
             }
-            Page::Keyboard => card(ui, "Keys", |ui| prefs::keys(ui, "snip-keys", KEYS)),
+            Page::Keyboard => {
+                keys_changed = rivet_look::keys::page(ui, "snip-keys", &mut self.s.keys, crate::keys::FIXED);
+            }
             Page::About => prefs::about(ui, app_icon.as_ref(), "Rivet Snip", env!("CARGO_PKG_VERSION"), "Clip and mark up screenshots, then copy or save them"),
         });
         self.prefs.win = win;
@@ -120,7 +95,7 @@ impl SnipApp {
         if !shown.open {
             self.prefs.open = false;
         }
-        if self.s.look != before {
+        if keys_changed || self.s.look != before {
             self.s.save();
         }
     }

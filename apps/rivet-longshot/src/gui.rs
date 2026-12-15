@@ -12,6 +12,7 @@ use rivet_look::chooser::{Ask, Chooser, Filter};
 use rivet_look::dialog::{self, Question};
 use rivet_look::glyphs::{self, Glyph};
 use rivet_look::icons::IconTheme;
+use rivet_look::keys::Scope;
 use rivet_look::live::{Choice, LiveLook};
 use rivet_look::status::{self, Line};
 use rivet_look::theme::{r_button, r_lg, r_sm, retro_ink, retro_line};
@@ -23,6 +24,7 @@ use rivet_xdg::launch::{self, DesktopApp};
 use rivet_xdg::mime::MimeDb;
 
 use crate::folder::{self, Item, Order};
+use crate::keys;
 use crate::loader::{Loader, Ready};
 use crate::prefs::{Page, Prefs};
 use crate::save::{self, How};
@@ -99,6 +101,8 @@ pub struct ViewApp {
     title: String,
     pub(crate) icons: IconTheme,
     pub(crate) prefs: Prefs,
+    /// Quick Actions (Ctrl+Shift+P).
+    actions: Option<rivet_look::quick::QuickPanel>,
     appmenu: AppMenu,
     /// Drops are taken (started once the window exists).
     drops: bool,
@@ -159,6 +163,7 @@ impl ViewApp {
             title: String::new(),
             icons: IconTheme::new(""),
             prefs: Prefs::new(),
+            actions: None,
             appmenu: if checking { AppMenu::inert() } else { AppMenu::start() },
             drops: false,
             checking,
@@ -537,100 +542,120 @@ impl ViewApp {
         if self.ask.is_some() || rivet_look::crash::showing(ctx, &crate::CRASH) || self.chooser.busy() {
             return;
         }
-        if ctx.input_mut(|i| rivet_look::shortcut::take(i, Modifiers::COMMAND, Key::Comma)) {
-            self.open_prefs(Page::Appearance);
-        }
-        if ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::M)) {
-            self.toggle_menubar();
-        }
         if self.appmenu.keys(ctx) {
             return;
         }
         // Keys typed into a field (a menu's) are the field's.
-        if ctx.memory(|m| m.focused().is_some()) {
+        let typing = ctx.memory(|m| m.focused().is_some());
+        let take = |m: Modifiers, k: Key| !typing && ctx.input_mut(|i| rivet_look::keys::take(i, m, k));
+        if self.slideshow.is_some() && take(Modifiers::NONE, Key::Escape) {
+            self.stop_slideshow(ctx);
             return;
         }
-        // Exactly these modifiers: a plain R check would take Shift+R too.
-        let take = |m: Modifiers, k: Key| ctx.input_mut(|i| rivet_look::shortcut::take(i, m, k));
-        let key = |k: Key| take(Modifiers::NONE, k);
-        let shift = |k: Key| take(Modifiers::SHIFT, k);
-        let cmd_shift = |k: Key| take(Modifiers::COMMAND | Modifiers::SHIFT, k);
-        let cmd = |k: Key| take(Modifiers::COMMAND, k);
-        if let Some(sl) = &mut self.slideshow {
-            if key(Key::Escape) || key(Key::F5) {
-                self.stop_slideshow(ctx);
-                return;
-            }
-            if key(Key::Space) {
-                sl.paused = !sl.paused;
-                sl.next_at = ctx.input(|i| i.time) + self.s.slideshow_seconds as f64;
-            }
-        } else if key(Key::F5) {
-            self.start_slideshow(ctx);
+        if let Some(sl) = &mut self.slideshow
+            && take(Modifiers::NONE, Key::Space)
+        {
+            sl.paused = !sl.paused;
+            sl.next_at = ctx.input(|i| i.time) + self.s.slideshow_seconds as f64;
         }
-        if (key(Key::Escape) && self.fullscreen) || key(Key::F11) || key(Key::F) {
+        if self.fullscreen && take(Modifiers::NONE, Key::Escape) {
             self.toggle_fullscreen(ctx);
         }
-        if key(Key::ArrowRight) || key(Key::PageDown) || (self.slideshow.is_none() && key(Key::Space)) {
-            self.step(ctx, 1);
-        }
-        if key(Key::ArrowLeft) || key(Key::PageUp) || key(Key::Backspace) {
-            self.step(ctx, -1);
-        }
-        if key(Key::Home) {
-            self.go(ctx, 0);
-        }
-        if key(Key::End) {
-            self.go(ctx, self.items.len().saturating_sub(1));
-        }
-        if key(Key::Plus) || key(Key::Equals) || shift(Key::Equals) || shift(Key::Plus) || cmd(Key::Plus) || cmd(Key::Equals) {
-            self.stage.zoom_by(1.25);
-        }
-        if key(Key::Minus) || cmd(Key::Minus) {
-            self.stage.zoom_by(0.8);
-        }
-        if key(Key::Num0) || cmd(Key::Num0) {
-            self.stage.fit();
-        }
-        if key(Key::Num1) || cmd(Key::Num1) {
-            self.stage.actual_size();
-        }
-        if key(Key::R) {
-            self.stage.turn_right();
-        }
-        if shift(Key::R) {
-            self.stage.turn_left();
-        }
-        if key(Key::H) {
-            self.stage.flip_across();
-        }
-        if key(Key::V) {
-            self.stage.flip_down();
-        }
-        if key(Key::I) {
-            self.toggle_details();
-        }
-        if key(Key::Delete) {
-            self.trash(ctx);
+        let hits = self.s.keys.take(ctx, |s| match s {
+            Scope::Window => true,
+            Scope::Browse => !typing,
+            Scope::Text => false,
+        });
+        for id in hits {
+            self.act(ctx, id);
         }
         // Ctrl+C comes as a Copy event, not as the key.
-        if cmd(Key::C) || ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
+        if !typing && ctx.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Copy))) {
             self.copy(ctx);
         }
-        if cmd_shift(Key::O) {
-            self.pick(true);
+    }
+
+    /// Do what an action does: from a key, a menu, a toolbar button or Quick Actions.
+    fn act(&mut self, ctx: &egui::Context, id: &str) {
+        let has = self.current().is_some();
+        match id {
+            "open" => self.pick(false),
+            "open_folder" => self.pick(true),
+            "save" if self.turn_pending() => self.save_turn(ctx),
+            "save_as" if has => self.ask_copy(),
+            "set_wallpaper" if has && self.shell => self.set_wallpaper(ctx),
+            "trash" if has => self.trash(ctx),
+            "close_window" | "quit" => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            "turn_left" if has => self.stage.turn_left(),
+            "turn_right" if has => self.stage.turn_right(),
+            "flip_across" if has => self.stage.flip_across(),
+            "flip_down" if has => self.stage.flip_down(),
+            "preferences" => self.open_prefs(Page::Appearance),
+            "previous" => self.step(ctx, -1),
+            "next" => self.step(ctx, 1),
+            "first" => self.go(ctx, 0),
+            "last" => self.go(ctx, self.items.len().saturating_sub(1)),
+            "zoom_in" => self.stage.zoom_by(1.25),
+            "zoom_out" => self.stage.zoom_by(0.8),
+            "fit" => self.stage.fit(),
+            "actual_size" => self.stage.actual_size(),
+            "details" => self.toggle_details(),
+            "strip" => {
+                self.s.strip = !self.s.strip;
+                self.s.save();
+            }
+            "full_screen" => self.toggle_fullscreen(ctx),
+            "slideshow" if self.slideshow.is_some() => self.stop_slideshow(ctx),
+            "slideshow" if has => self.start_slideshow(ctx),
+            "menu_bar" => self.toggle_menubar(),
+            "quick_actions" => self.actions = Some(rivet_look::quick::QuickPanel::new()),
+            "keyboard_shortcuts" => self.open_prefs(Page::Keyboard),
+            "about" => self.open_prefs(Page::About),
+            _ => {}
         }
-        if cmd_shift(Key::S) {
-            self.ask_copy();
+    }
+
+    /// Quick Actions: every action, with its keys now.
+    fn actions_panel(&mut self, ctx: &egui::Context) {
+        let Some(mut panel) = self.actions.take() else { return };
+        let (details, strip, bar) = (self.s.details, self.s.strip, self.s.show_menubar);
+        let state = |a: &rivet_look::keys::Action| match a.id {
+            "details" => Some(details),
+            "strip" => Some(strip),
+            "menu_bar" => Some(bar),
+            _ => None,
+        };
+        let leave_out: &[&str] = if self.shell { &["quick_actions"] } else { &["quick_actions", "set_wallpaper"] };
+        match rivet_look::keys::quick_actions(ctx, &mut panel, &self.s.keys, leave_out, state) {
+            Some(rivet_look::keys::Quick::Run(id)) => self.act(ctx, id),
+            Some(rivet_look::keys::Quick::Close) => {}
+            None => self.actions = Some(panel),
         }
-        if cmd(Key::O) {
-            self.pick(false);
+    }
+
+    /// The flip button's tip: H flips across, V top to bottom, with the keys they have now.
+    fn flip_tip(&self) -> String {
+        let (h, v) = (self.s.keys.shown(&keys::FLIP_ACROSS), self.s.keys.shown(&keys::FLIP_DOWN));
+        match (h.is_empty(), v.is_empty()) {
+            (false, false) => format!("Flip across ({h}); {v} flips top to bottom"),
+            (false, true) => format!("Flip across ({h})"),
+            _ => "Flip across".to_string(),
         }
-        if cmd(Key::S) && self.turn_pending() {
-            self.save_turn(ctx);
-        }
-        if cmd(Key::W) || cmd(Key::Q) {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    /// The zoom level's tip, with the keys that fit the window and show the actual size now.
+    fn zoom_tip(&self) -> String {
+        let (fit, one) = (self.s.keys.shown(&keys::FIT), self.s.keys.shown(&keys::ACTUAL_SIZE));
+        let fit = if fit.is_empty() { String::new() } else { format!(" ({fit})") };
+        let one = if one.is_empty() { String::new() } else { format!(" ({one})") };
+        format!("Fit the window{fit} or show at 100%{one}")
+    }
+
+    /// A tooltip's words, with the action's key now after them when it has one.
+    fn tip(&self, text: &str, a: &rivet_look::keys::Action) -> String {
+        match self.s.keys.shown(a) {
+            k if k.is_empty() => text.to_string(),
+            k => format!("{text} ({k})"),
         }
     }
 
@@ -660,14 +685,14 @@ impl ViewApp {
         let (n, idx) = (self.items.len(), self.idx);
         ui.horizontal_centered(|ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
-            if Self::tool_button(ui, Glyph::Open, "Open a picture (Ctrl+O)", true, false) {
+            if Self::tool_button(ui, Glyph::Open, &self.tip("Open a picture", &keys::OPEN), true, false) {
                 self.pick(false);
             }
             Self::divider(ui);
-            if Self::tool_button(ui, Glyph::Back, "Previous (Left)", idx > 0, false) {
+            if Self::tool_button(ui, Glyph::Back, &self.tip("Previous", &keys::PREVIOUS), idx > 0, false) {
                 self.step(&ctx, -1);
             }
-            if Self::tool_button(ui, Glyph::Forward, "Next (Right)", idx + 1 < n, false) {
+            if Self::tool_button(ui, Glyph::Forward, &self.tip("Next", &keys::NEXT), idx + 1 < n, false) {
                 self.step(&ctx, 1);
             }
             ui.add_space(8.0);
@@ -695,24 +720,24 @@ impl ViewApp {
                     rivet_menu::hamburger(ui, "Menu", |m| self.menus(m, &ctx));
                     ui.add_space(toolbar::GROUP_GAP);
                 }
-                if Self::tool_button(ui, Glyph::Info, "Details (I)", has, false) {
+                if Self::tool_button(ui, Glyph::Info, &self.tip("Details", &keys::DETAILS), has, false) {
                     self.toggle_details();
                 }
-                if Self::tool_button(ui, Glyph::Play, "Slideshow (F5)", has, false) {
+                if Self::tool_button(ui, Glyph::Play, &self.tip("Slideshow", &keys::SLIDESHOW), has, false) {
                     self.start_slideshow(&ctx);
                 }
                 Self::divider(ui);
-                if Self::tool_button(ui, Glyph::Flip, "Flip across (H); V flips top to bottom", has, false) {
+                if Self::tool_button(ui, Glyph::Flip, &self.flip_tip(), has, false) {
                     self.stage.flip_across();
                 }
-                if Self::tool_button(ui, Glyph::RotateRight, "Turn right (R)", has, false) {
+                if Self::tool_button(ui, Glyph::RotateRight, &self.tip("Turn right", &keys::TURN_RIGHT), has, false) {
                     self.stage.turn_right();
                 }
-                if Self::tool_button(ui, Glyph::RotateLeft, "Turn left (Shift+R)", has, false) {
+                if Self::tool_button(ui, Glyph::RotateLeft, &self.tip("Turn left", &keys::TURN_LEFT), has, false) {
                     self.stage.turn_left();
                 }
                 Self::divider(ui);
-                if Self::tool_button(ui, Glyph::ZoomIn, "Zoom in (+)", has, false) {
+                if Self::tool_button(ui, Glyph::ZoomIn, &self.tip("Zoom in", &keys::ZOOM_IN), has, false) {
                     self.stage.zoom_by(1.25);
                 }
                 let pct = match (self.stage.zoom, self.stage.shown_scale()) {
@@ -722,14 +747,14 @@ impl ViewApp {
                 };
                 let zoom_name = format!("Zoom, {pct}");
                 let b = egui::Button::new(pct).frame(false).min_size(Vec2::new(52.0, 28.0));
-                if ui.add_enabled(has, b).accessible_name(zoom_name).on_hover_text("Fit the window (0) or show at 100% (1)").clicked() {
+                if ui.add_enabled(has, b).accessible_name(zoom_name).on_hover_text(self.zoom_tip()).clicked() {
                     if self.stage.zoom == Zoom::Fit {
                         self.stage.actual_size();
                     } else {
                         self.stage.fit();
                     }
                 }
-                if Self::tool_button(ui, Glyph::ZoomOut, "Zoom out (−)", has, false) {
+                if Self::tool_button(ui, Glyph::ZoomOut, &self.tip("Zoom out", &keys::ZOOM_OUT), has, false) {
                     self.stage.zoom_by(0.8);
                 }
                 ui.min_rect().width()
@@ -746,13 +771,19 @@ impl ViewApp {
     fn menus(&mut self, m: &mut Menus, ctx: &egui::Context) {
         let has = self.current().is_some();
         let (n, idx) = (self.items.len(), self.idx);
+        let run = |this: &mut ViewApp, m: &mut Menus, a: &rivet_look::keys::Action, on: bool| {
+            if m.action(&this.s.keys, a, on) {
+                this.act(ctx, a.id);
+            }
+        };
+        let check = |this: &mut ViewApp, m: &mut Menus, a: &rivet_look::keys::Action, on: bool| {
+            if m.action_check(&this.s.keys, a, on) {
+                this.act(ctx, a.id);
+            }
+        };
         m.menu("File", |m| {
-            if m.item("Open…", "Ctrl+O", true) {
-                self.pick(false);
-            }
-            if m.item("Open Folder…", "Ctrl+Shift+O", true) {
-                self.pick(true);
-            }
+            run(self, m, &keys::OPEN, true);
+            run(self, m, &keys::OPEN_FOLDER, true);
             if let Some(cur) = self.current().cloned() {
                 let choices: Vec<DesktopApp> = launch::apps_for(&self.apps, &cur.mime).into_iter().filter(|a| a.id != "rivet-longshot.desktop").cloned().collect();
                 if !choices.is_empty() {
@@ -768,75 +799,44 @@ impl ViewApp {
                 }
             }
             m.separator();
-            if m.item("Save a Copy…", "Ctrl+Shift+S", has) {
-                self.ask_copy();
-            }
+            let pending = self.turn_pending();
+            run(self, m, &keys::SAVE, pending);
+            run(self, m, &keys::SAVE_COPY, has);
             if m.item("Copy", "Ctrl+C", has) {
                 self.copy(ctx);
             }
-            if self.shell && m.item("Set as Wallpaper", "", has) {
-                self.set_wallpaper(ctx);
+            if self.shell {
+                run(self, m, &keys::WALLPAPER, has);
             }
-            if m.item("Move to Trash", "Delete", has) {
-                self.trash(ctx);
-            }
+            run(self, m, &keys::TRASH, has);
             m.separator();
-            if m.item("Quit", "Ctrl+Q", true) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+            run(self, m, &keys::CLOSE_WINDOW, true);
+            run(self, m, &keys::QUIT, true);
         });
         m.menu("Edit", |m| {
-            if m.item("Turn Left", "Shift+R", has) {
-                self.stage.turn_left();
-            }
-            if m.item("Turn Right", "R", has) {
-                self.stage.turn_right();
-            }
-            if m.item("Flip Across", "H", has) {
-                self.stage.flip_across();
-            }
-            if m.item("Flip Top to Bottom", "V", has) {
-                self.stage.flip_down();
-            }
+            run(self, m, &keys::TURN_LEFT, has);
+            run(self, m, &keys::TURN_RIGHT, has);
+            run(self, m, &keys::FLIP_ACROSS, has);
+            run(self, m, &keys::FLIP_DOWN, has);
             m.separator();
-            if m.item("Preferences", "Ctrl+,", true) {
-                self.open_prefs(Page::Appearance);
-            }
+            run(self, m, &keys::PREFERENCES, true);
         });
         m.menu("View", |m| {
-            if m.item("Previous", "Left", idx > 0) {
-                self.step(ctx, -1);
-            }
-            if m.item("Next", "Right", idx + 1 < n) {
-                self.step(ctx, 1);
-            }
+            run(self, m, &keys::PREVIOUS, idx > 0);
+            run(self, m, &keys::NEXT, idx + 1 < n);
+            run(self, m, &keys::FIRST, idx > 0);
+            run(self, m, &keys::LAST, idx + 1 < n);
             m.separator();
-            if m.item("Zoom In", "+", has) {
-                self.stage.zoom_by(1.25);
-            }
-            if m.item("Zoom Out", "−", has) {
-                self.stage.zoom_by(0.8);
-            }
-            if m.item("Fit the Window", "0", has) {
-                self.stage.fit();
-            }
-            if m.item("Actual Size", "1", has) {
-                self.stage.actual_size();
-            }
+            run(self, m, &keys::ZOOM_IN, has);
+            run(self, m, &keys::ZOOM_OUT, has);
+            run(self, m, &keys::FIT, has);
+            run(self, m, &keys::ACTUAL_SIZE, has);
             m.separator();
-            if m.check("Details", "I", self.s.details) {
-                self.toggle_details();
-            }
-            if m.check("Strip of Pictures", "", self.s.strip) {
-                self.s.strip = !self.s.strip;
-                self.s.save();
-            }
-            if m.item("Fill the Screen", "F11", has) {
-                self.toggle_fullscreen(ctx);
-            }
-            if m.item("Slideshow", "F5", has) {
-                self.start_slideshow(ctx);
-            }
+            let (details, strip) = (self.s.details, self.s.strip);
+            check(self, m, &keys::DETAILS, details);
+            check(self, m, &keys::STRIP, strip);
+            run(self, m, &keys::FULL_SCREEN, has);
+            run(self, m, &keys::SLIDESHOW, has);
             m.menu("Slideshow Speed", |m| {
                 for secs in [3, 5, 10, 20] {
                     if m.radio(&format!("Every {secs} Seconds"), "", self.s.slideshow_seconds == secs) {
@@ -847,18 +847,15 @@ impl ViewApp {
             });
             if !m.recording() {
                 m.separator();
-                if m.check("Menu Bar", rivet_menu::bar::SHORTCUT, self.s.show_menubar) {
-                    self.toggle_menubar();
-                }
+                let bar = self.s.show_menubar;
+                check(self, m, &keys::MENU_BAR, bar);
             }
+            m.separator();
+            run(self, m, &keys::QUICK_ACTIONS, true);
         });
         m.menu("Help", |m| {
-            if m.item("Keyboard Shortcuts", "", true) {
-                self.open_prefs(Page::Keyboard);
-            }
-            if m.item("About Rivet Long Shot", "", true) {
-                self.open_prefs(Page::About);
-            }
+            run(self, m, &keys::KEYBOARD_SHORTCUTS, true);
+            run(self, m, &keys::ABOUT, true);
         });
     }
 
@@ -1196,6 +1193,7 @@ impl eframe::App for ViewApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let c = self.choice();
+        self.look.set_fonts(&ctx, "", "", "");
         self.look.set_style(self.s.look.style);
         self.look.frame(&ctx, &c, self.shot.is_none());
         if !self.checking {
@@ -1225,6 +1223,7 @@ impl eframe::App for ViewApp {
         let refs: Vec<&Path> = wanted.iter().map(|p| p.as_path()).collect();
         self.loader.want(&refs, max_side);
         self.shortcuts(&ctx);
+        self.actions_panel(&ctx);
         // The slideshow moves on, round to the start at the end.
         let now = ctx.input(|i| i.time);
         if let Some(sl) = &mut self.slideshow

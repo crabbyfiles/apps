@@ -46,7 +46,14 @@ Rivet Files, whose right-click menu has Open in Rivet Vice for an archive.
 | Ctrl+A | Select everything in the folder shown |
 | Backspace, Alt+Up | Go up a folder |
 | Escape | Clear the selection |
+| Ctrl+M | Show or hide the menu bar |
+| Ctrl+, | Preferences |
+| Ctrl+Shift+P | Quick Actions |
+| F1, Ctrl+? | Keyboard shortcuts |
+| Ctrl+Q | Quit |
 | Ctrl+click, Shift+click | Add to the selection, or select a run |
+
+Every key but Ctrl+click and Shift+click can be changed on the Keyboard page in Preferences.
 
 ## With no window
 

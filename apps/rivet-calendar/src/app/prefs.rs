@@ -5,7 +5,9 @@
 //! the pieces every app shares (`burrow_bubble_client::ui`).
 
 use super::*;
+use crate::keys;
 use burrow_bubble_client::ui::page;
+use rivet_look::keys::Action;
 use rivet_look::prefs;
 
 /// Preferences' pages, down the sidebar.
@@ -75,9 +77,6 @@ impl Page {
     }
 }
 
-/// The keys, for the Keyboard page.
-const KEYS: [(&str, &str); 11] = [("New event", "N"), ("Go to today", "T"), ("Earlier", "Left or J"), ("Later", "Right or K"), ("Day", "D"), ("Week", "W"), ("Month", "M"), ("Agenda", "A"), ("Menu bar", rivet_menu::bar::SHORTCUT), ("Preferences", "Ctrl+,"), ("Close a window", "Esc")];
-
 /// Preferences: whether it's open, on which page, and its Burrow Bubble page.
 pub struct Prefs {
     pub open: bool,
@@ -134,31 +133,29 @@ impl CalendarApp {
     /// What the + beside Calendars offers, which the File menu offers too: a calendar, a
     /// subscription and events from a file.
     pub(super) fn add_items(&mut self, m: &mut Menus) {
-        let color = COLORS[self.store.calendars.len() % COLORS.len()];
-        if m.item("New Calendar…", "", true) {
-            self.cal_edit = Some(CalEdit { dir: None, name: String::new(), color, feed: None });
-        }
-        if m.item("Subscribe to a Feed…", "", true) {
-            self.cal_edit = Some(CalEdit { dir: None, name: String::new(), color, feed: Some(String::new()) });
-        }
-        if m.item("Import Events…", "", true) && self.shot.is_none() {
-            self.chooser.ask((), Ask::open("Import Events").filter(Filter::calendars()).filter(Filter::all()).in_folder(Some(&rivet_xdg::places::home())));
+        for a in [keys::NEW_CALENDAR, keys::SUBSCRIBE, keys::IMPORT] {
+            if m.action(&self.s.keys, &a, true) {
+                self.act(a.id);
+            }
         }
     }
 
     /// The menus, written once: the menu bar draws them, the toolbar's menu button opens them,
     /// and a panel's App Menu shows them.
     pub(super) fn menus(&mut self, m: &mut Menus) {
-        m.menu("File", |m| {
-            if m.item("New Event", "N", true) {
-                self.new_event(self.day, None);
+        let run = |this: &mut CalendarApp, m: &mut Menus, a: &Action, on: bool| {
+            if m.action(&this.s.keys, a, on) {
+                this.act(a.id);
             }
+        };
+        m.menu("File", |m| {
+            run(self, m, &keys::NEW_EVENT, true);
             self.add_items(m);
             m.separator();
-            let synced = self.store.calendars.iter().any(|c| c.account.is_some());
-            if m.item("Sync Now", "", synced && self.job.is_none()) {
-                self.sync_soon = Some(0.0);
-            }
+            let sync = self.can_sync();
+            run(self, m, &keys::SYNC, sync);
+            m.separator();
+            run(self, m, &keys::QUIT, true);
         });
         m.menu("Accounts", |m| {
             if m.item("Add a Google Account…", "", true) {
@@ -175,38 +172,32 @@ impl CalendarApp {
             }
         });
         m.menu("View", |m| {
-            for v in [View::Day, View::Week, View::Month, View::Agenda] {
-                let face = view_face(v);
-                if m.radio(face.label, face.key, self.s.view == v) {
+            for (v, a) in keys::VIEWS {
+                if m.radio(view_face(v).label, &self.s.keys.shown(&a), self.s.view == v) {
                     self.set_view(v);
                 }
             }
             m.separator();
-            if m.item("Today", "T", true) {
-                self.day = Local::now().date_naive();
-                self.mini = self.day.with_day(1).unwrap_or(self.day);
-            }
+            run(self, m, &keys::TODAY, true);
+            run(self, m, &keys::LATER, true);
+            run(self, m, &keys::EARLIER, true);
             m.separator();
-            if m.check("Sidebar", "", self.s.show_sidebar) {
-                self.s.show_sidebar = !self.s.show_sidebar;
-                self.s.save();
+            if m.action_check(&self.s.keys, &keys::SIDEBAR, self.s.show_sidebar) {
+                self.act(keys::SIDEBAR.id);
             }
             // On a panel's App Menu the window has no bar to show.
-            if !m.recording() && m.check("Menu Bar", rivet_menu::bar::SHORTCUT, self.s.show_menubar) {
+            if !m.recording() && m.action_check(&self.s.keys, &keys::MENU_BAR, self.s.show_menubar) {
                 self.toggle_menubar();
             }
             m.separator();
-            if m.item("Preferences", "Ctrl+,", true) {
+            run(self, m, &keys::QUICK_ACTIONS, true);
+            if m.action(&self.s.keys, &keys::PREFERENCES, true) {
                 self.open_prefs(Page::General);
             }
         });
         m.menu("Help", |m| {
-            if m.item("Keyboard Shortcuts", "", true) {
-                self.open_prefs(Page::Keyboard);
-            }
-            if m.item("About Rivet Calendar", "", true) {
-                self.open_prefs(Page::About);
-            }
+            run(self, m, &keys::KEYBOARD_SHORTCUTS, true);
+            run(self, m, &keys::ABOUT, true);
         });
     }
 
@@ -237,7 +228,11 @@ impl CalendarApp {
                     self.s.save();
                 }
             }
-            Page::Keyboard => prefs::card(ui, "Keys", |ui| prefs::keys(ui, "calendar-keys", &KEYS)),
+            Page::Keyboard => {
+                if rivet_look::keys::page(ui, "calendar-keys", &mut self.s.keys, crate::keys::FIXED) {
+                    self.s.save();
+                }
+            }
             Page::About => prefs::about(ui, self.prefs.about_icon.as_ref(), "Rivet Calendar", env!("CARGO_PKG_VERSION"), "A calendar kept in plain .ics folders."),
         });
         self.prefs.win = win;
