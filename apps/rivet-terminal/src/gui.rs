@@ -767,24 +767,32 @@ impl TermApp {
 
     // ---------------------------------------------------------------- keys
 
-    /// Ctrl+Shift+`key` (by the letter typed or the key's place, so any keyboard layout works).
-    fn take(ctx: &egui::Context, mods: Modifiers, keys: &[Key]) -> bool {
-        ctx.input_mut(|i| {
-            let at = i.events.iter().position(|e| match e {
-                egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => {
-                    let m = Modifiers { command: false, mac_cmd: false, ..*modifiers };
-                    let want = Modifiers { command: false, mac_cmd: false, ..mods };
-                    m == want && (keys.contains(key) || physical_key.is_some_and(|p| keys.contains(&p)))
-                }
-                _ => false,
-            });
-            if let Some(k) = at {
-                i.events.remove(k);
-                true
-            } else {
-                false
+    /// Take a shortcut key event out of `events`. With `physical` false the
+    /// letter typed must match; with it true, the key's place on a US
+    /// keyboard must match instead. The typed letter is tried across the
+    /// whole shortcut list first (see `shortcuts`), so on AZERTY
+    /// Ctrl+Shift+A means Select All, not the Ctrl+Shift+Q whose place
+    /// that key sits in; the place is only a fallback for layouts whose
+    /// letters aren't Latin, where the typed key matches nothing.
+    fn take_from(events: &mut Vec<egui::Event>, mods: Modifiers, keys: &[Key], physical: bool) -> bool {
+        let at = events.iter().position(|e| match e {
+            egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => {
+                let m = Modifiers { command: false, mac_cmd: false, ..*modifiers };
+                let want = Modifiers { command: false, mac_cmd: false, ..mods };
+                m == want && if physical { physical_key.is_some_and(|p| keys.contains(&p)) } else { keys.contains(key) }
             }
-        })
+            _ => false,
+        });
+        if let Some(k) = at {
+            events.remove(k);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn take(ctx: &egui::Context, mods: Modifiers, keys: &[Key], physical: bool) -> bool {
+        ctx.input_mut(|i| Self::take_from(&mut i.events, mods, keys, physical))
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
@@ -841,9 +849,13 @@ impl TermApp {
                 a.ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(!full));
             }),
         ];
-        for (m, keys, act) in table {
-            if Self::take(ctx, *m, keys) {
-                act(self);
+        // The typed letter first, across the whole list; the key's place
+        // only when no shortcut matches the letter (non-Latin layouts).
+        for physical in [false, true] {
+            for (m, keys, act) in table {
+                if Self::take(ctx, *m, keys, physical) {
+                    act(self);
+                }
             }
         }
     }
@@ -1755,6 +1767,33 @@ mod tests {
         // The last tab goes: the window is done.
         assert_eq!(w.remove_tab(0).map(|t| t.panes.len()), Some(2));
         assert!(w.gone && w.allow_close);
+    }
+
+    fn key_event(key: Key, physical: Option<Key>) -> egui::Event {
+        egui::Event::Key { key, physical_key: physical, pressed: true, repeat: false, modifiers: Modifiers::CTRL | Modifiers::SHIFT }
+    }
+
+    #[test]
+    fn typed_letter_wins_over_key_place() {
+        // AZERTY: A sits where Q is on QWERTY. Ctrl+Shift+A is Select All,
+        // even though Close Tab (Q) comes first and matches by place.
+        let cs = Modifiers::CTRL | Modifiers::SHIFT;
+        let mut events = vec![key_event(Key::A, Some(Key::Q))];
+        assert!(!TermApp::take_from(&mut events, cs, &[Key::Q], false));
+        assert!(TermApp::take_from(&mut events, cs, &[Key::A], false));
+        assert!(events.is_empty());
+    }
+
+    #[test]
+    fn key_place_is_the_fallback_for_non_latin_layouts() {
+        // A layout whose typed key matches no shortcut (egui reports the
+        // position's letter only as physical_key there) still gets the
+        // shortcut by place.
+        let cs = Modifiers::CTRL | Modifiers::SHIFT;
+        let mut events = vec![key_event(Key::Num0, Some(Key::T))];
+        assert!(!TermApp::take_from(&mut events, cs, &[Key::T], false));
+        assert!(TermApp::take_from(&mut events, cs, &[Key::T], true));
+        assert!(events.is_empty());
     }
 
     #[test]
