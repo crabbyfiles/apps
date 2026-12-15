@@ -2,3 +2,4 @@
 - **Ctrl+, opens Settings**, F1 or Ctrl+? opens its Keyboard page, and Quick Actions (Ctrl+Shift+P) runs any action by its name.
 - Ctrl+W closes the window, as it did, and the File menu now shows it beside Quit (Ctrl+Q).
 - Keys no longer fire with an extra Shift or Alt held, and letters follow your keyboard layout.
+- Settings' headings in the Retro style show their letters again, where they showed boxes.

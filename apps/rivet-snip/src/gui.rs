@@ -1465,6 +1465,7 @@ impl eframe::App for SnipApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let c = self.choice();
+        self.look.set_fonts(&ctx, "", "", "");
         self.look.set_style(self.s.look.style);
         self.look.frame(&ctx, &c, self.shot.is_none());
         if !self.checking {

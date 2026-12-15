@@ -1189,6 +1189,7 @@ impl eframe::App for ViceApp {
             self.drops = true;
             rivet_kit::wldrop::start_for(frame, &ctx);
         }
+        self.look.set_fonts(&ctx, "", "", "");
         self.look.set_style(self.s.look.style);
         let choice = self.s.look.choice();
         self.look.frame(&ctx, &choice, self.live());

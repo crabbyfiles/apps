@@ -1018,6 +1018,7 @@ impl eframe::App for ColorApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         let choice = self.s.look.choice();
+        self.look.set_fonts(&ctx, "", "", "");
         self.look.set_style(self.s.look.style);
         self.look.frame(&ctx, &choice, self.live());
         if self.live() {
