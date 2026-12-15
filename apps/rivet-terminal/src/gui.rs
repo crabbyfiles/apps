@@ -772,14 +772,26 @@ impl TermApp {
     /// keyboard must match instead. The typed letter is tried across the
     /// whole shortcut list first (see `shortcuts`), so on AZERTY
     /// Ctrl+Shift+A means Select All, not the Ctrl+Shift+Q whose place
-    /// that key sits in; the place is only a fallback for layouts whose
-    /// letters aren't Latin, where the typed key matches nothing.
+    /// that key sits in; the place is only a fallback when the typed key
+    /// isn't a Latin letter, so on QWERTZ Ctrl+Shift+Y (which sits in
+    /// Z's place, and Y is no shortcut) does nothing instead of zooming.
     fn take_from(events: &mut Vec<egui::Event>, mods: Modifiers, keys: &[Key], physical: bool) -> bool {
+        fn is_latin_letter(key: Key) -> bool {
+            matches!(
+                key,
+                Key::A | Key::B | Key::C | Key::D | Key::E | Key::F | Key::G | Key::H | Key::I | Key::J | Key::K | Key::L | Key::M | Key::N | Key::O | Key::P | Key::Q | Key::R | Key::S | Key::T | Key::U | Key::V | Key::W | Key::X | Key::Y | Key::Z
+            )
+        }
         let at = events.iter().position(|e| match e {
             egui::Event::Key { key, physical_key, pressed: true, modifiers, .. } => {
                 let m = Modifiers { command: false, mac_cmd: false, ..*modifiers };
                 let want = Modifiers { command: false, mac_cmd: false, ..mods };
-                m == want && if physical { physical_key.is_some_and(|p| keys.contains(&p)) } else { keys.contains(key) }
+                m == want
+                    && if physical {
+                        !is_latin_letter(*key) && physical_key.is_some_and(|p| keys.contains(&p))
+                    } else {
+                        keys.contains(key)
+                    }
             }
             _ => false,
         });
@@ -1794,6 +1806,17 @@ mod tests {
         assert!(!TermApp::take_from(&mut events, cs, &[Key::T], false));
         assert!(TermApp::take_from(&mut events, cs, &[Key::T], true));
         assert!(events.is_empty());
+    }
+
+    #[test]
+    fn latin_letter_that_is_no_shortcut_does_not_fall_back_to_place() {
+        // QWERTZ: Y sits where Z is on QWERTY. Ctrl+Shift+Y is no
+        // shortcut, so it must not zoom the pane (Ctrl+Shift+Z) by place.
+        let cs = Modifiers::CTRL | Modifiers::SHIFT;
+        let mut events = vec![key_event(Key::Y, Some(Key::Z))];
+        assert!(!TermApp::take_from(&mut events, cs, &[Key::Z], false));
+        assert!(!TermApp::take_from(&mut events, cs, &[Key::Z], true));
+        assert_eq!(events.len(), 1);
     }
 
     #[test]
