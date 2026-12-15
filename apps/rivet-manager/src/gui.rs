@@ -12,11 +12,11 @@ use std::time::SystemTime;
 
 use eframe::egui::accesskit::Role;
 use eframe::egui::{
-    self, Align, Color32, CornerRadius, Key, Layout, Modifiers, Rect, RichText, Sense, Stroke,
-    Vec2,
+    self, Align, Color32, CornerRadius, Layout, Rect, RichText, Sense, Stroke, Vec2,
 };
 use rivet_look::a11y::Access;
 use rivet_look::icons::{self, IconTheme};
+use rivet_look::keys::Scope;
 use rivet_look::live::{Choice, LiveLook};
 use rivet_look::theme::{r_button, r_lg, r_md, retro_frame, status};
 use rivet_look::widgets::{self, tag};
@@ -26,6 +26,7 @@ use rivet_menu::{AppMenu, Menus, Placement};
 use crate::catalog::Kind;
 use crate::doctor::{self, Action, Fix, Item, Level, Report};
 use crate::install::{self, Progress, Stage};
+use crate::keys;
 use crate::local::{self, Running};
 use crate::releases::{self, Release};
 use crate::session;
@@ -34,6 +35,39 @@ use crate::state::{self, Row};
 
 mod cloud;
 mod intro;
+
+/// What a key, a menu row or Quick Actions can ask for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Cmd {
+    Check,
+    UpdateAll,
+    Settings,
+    CloseWindow,
+    Quit,
+    QuickActions,
+    KeyboardShortcuts,
+    Introduction,
+    ReleasesPage,
+    About,
+}
+
+/// Each action and the command it runs.
+const BINDINGS: &[(rivet_look::keys::Action, Cmd)] = &[
+    (keys::CHECK, Cmd::Check),
+    (keys::UPDATE_ALL, Cmd::UpdateAll),
+    (keys::SETTINGS, Cmd::Settings),
+    (keys::CLOSE_WINDOW, Cmd::CloseWindow),
+    (keys::QUIT, Cmd::Quit),
+    (keys::QUICK_ACTIONS, Cmd::QuickActions),
+    (keys::KEYBOARD_SHORTCUTS, Cmd::KeyboardShortcuts),
+    (keys::INTRODUCTION, Cmd::Introduction),
+    (keys::RELEASES_PAGE, Cmd::ReleasesPage),
+    (keys::ABOUT, Cmd::About),
+];
+
+fn cmd_of(id: &str) -> Option<Cmd> {
+    BINDINGS.iter().find(|(a, _)| a.id == id).map(|(_, c)| *c)
+}
 
 pub const ICON: rivet_look::app_icon::AppIcon = rivet_look::app_icon::AppIcon { program: "rivet-manager", retro: include_str!("../data/rivet-manager.svg"), modern: include_str!("../data/rivet-manager-modern.svg") };
 
@@ -56,11 +90,12 @@ enum SettingsPage {
     Appearance,
     Apps,
     Tools,
+    Keyboard,
     About,
 }
 
 impl SettingsPage {
-    const ALL: [SettingsPage; 5] = [SettingsPage::Updates, SettingsPage::Appearance, SettingsPage::Apps, SettingsPage::Tools, SettingsPage::About];
+    const ALL: [SettingsPage; 6] = [SettingsPage::Updates, SettingsPage::Appearance, SettingsPage::Apps, SettingsPage::Tools, SettingsPage::Keyboard, SettingsPage::About];
 
     fn label(self) -> &'static str {
         match self {
@@ -68,6 +103,7 @@ impl SettingsPage {
             SettingsPage::Appearance => "Appearance",
             SettingsPage::Apps => "Where apps go",
             SettingsPage::Tools => "AI Tools",
+            SettingsPage::Keyboard => "Keyboard",
             SettingsPage::About => "About",
         }
     }
@@ -79,6 +115,7 @@ impl SettingsPage {
             SettingsPage::Appearance => "How Rivet Manager looks",
             SettingsPage::Apps => "Where the apps you install are kept",
             SettingsPage::Tools => "What AI assistants can do with the Rivet apps",
+            SettingsPage::Keyboard => "Keys and what they do",
             SettingsPage::About => "",
         }
     }
@@ -89,6 +126,7 @@ impl SettingsPage {
             SettingsPage::Appearance => &["preferences-desktop-appearance-symbolic", "applications-graphics-symbolic"],
             SettingsPage::Apps => &["folder-symbolic", "inode-directory-symbolic"],
             SettingsPage::Tools => &["system-run-symbolic", "applications-system-symbolic"],
+            SettingsPage::Keyboard => &["preferences-desktop-keyboard-shortcuts-symbolic", "input-keyboard-symbolic"],
             SettingsPage::About => &["help-about-symbolic", "dialog-information-symbolic"],
         }
     }
@@ -161,6 +199,8 @@ pub struct ManagerApp {
     intro: Option<usize>,
     /// The menus, served to a panel that shows them.
     appmenu: AppMenu,
+    /// Quick Actions (Ctrl+Shift+P), while it's open.
+    quick: Option<rivet_look::quick::QuickPanel>,
 }
 
 impl ManagerApp {
@@ -217,6 +257,7 @@ impl ManagerApp {
             // Checks: RIVET_MANAGER_INTRO names the step shown, from 1.
             intro: if demo { std::env::var("RIVET_MANAGER_INTRO").ok().and_then(|n| n.parse::<usize>().ok()).map(|n| n.saturating_sub(1)) } else { None },
             appmenu: if demo { AppMenu::inert() } else { AppMenu::start() },
+            quick: None,
         };
         if !demo && !app.s.intro_seen {
             app.intro = Some(0);
@@ -615,19 +656,59 @@ impl ManagerApp {
         Some(tex)
     }
 
+    /// The keys, while no question or Quick Actions is up.
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        let (check, close) = ctx.input_mut(|i| {
-            (
-                i.consume_key(Modifiers::COMMAND, Key::R),
-                i.consume_key(Modifiers::COMMAND, Key::Q)
-                    || i.consume_key(Modifiers::COMMAND, Key::W),
-            )
-        });
-        if check {
-            self.check();
+        if self.confirm_remove.is_some() || self.quick.is_some() {
+            return;
         }
-        if close {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        let hits = self.s.keys.take(ctx, |s| s == Scope::Window || !ctx.egui_wants_keyboard_input());
+        for cmd in hits.into_iter().filter_map(cmd_of) {
+            self.run(cmd);
+        }
+    }
+
+    /// Does what a key, a menu row or Quick Actions asked.
+    fn run(&mut self, cmd: Cmd) {
+        match cmd {
+            Cmd::Check if !self.checking => self.check(),
+            Cmd::UpdateAll => self.update_all(),
+            Cmd::Settings => self.show_settings(SettingsPage::Updates),
+            Cmd::CloseWindow | Cmd::Quit => self.ctx.send_viewport_cmd(egui::ViewportCommand::Close),
+            Cmd::QuickActions => self.quick = Some(rivet_look::quick::QuickPanel::new()),
+            Cmd::KeyboardShortcuts => self.show_settings(SettingsPage::Keyboard),
+            Cmd::Introduction => self.intro = Some(0),
+            Cmd::ReleasesPage => open_url(&format!("https://github.com/{}/releases", releases::repo())),
+            Cmd::About => self.show_settings(SettingsPage::About),
+            Cmd::Check => {}
+        }
+    }
+
+    /// The Settings view, on `page`.
+    fn show_settings(&mut self, page: SettingsPage) {
+        self.view = View::Settings;
+        self.settings_page = page;
+        self.leave_intro();
+    }
+
+    /// Quick Actions, while it's open: every action, run by its name.
+    fn quick_actions(&mut self, ctx: &egui::Context) {
+        let Some(mut panel) = self.quick.take() else { return };
+        match rivet_look::keys::quick_actions(ctx, &mut panel, &self.s.keys, &[keys::QUICK_ACTIONS.id], |_| None) {
+            Some(rivet_look::keys::Quick::Run(id)) => {
+                if let Some(cmd) = cmd_of(id) {
+                    self.run(cmd);
+                }
+            }
+            Some(rivet_look::keys::Quick::Close) => {}
+            None => self.quick = Some(panel),
+        }
+    }
+
+    /// A menu row for an action, with the key it has now.
+    fn item(&mut self, m: &mut Menus, a: &rivet_look::keys::Action, enabled: bool) {
+        let Some(cmd) = cmd_of(a.id) else { return };
+        if m.action(&self.s.keys, a, enabled) {
+            self.run(cmd);
         }
     }
 
@@ -636,17 +717,14 @@ impl ManagerApp {
     /// The app's menus, written once: under the toolbar's menu button, or on the panel.
     fn menus(&mut self, m: &mut Menus) {
         m.menu("File", |m| {
-            if m.item("Check for Updates", "Ctrl+R", !self.checking) {
-                self.check();
-            }
+            self.item(m, &keys::CHECK, !self.checking);
             let n = state::updates(&self.rows).len();
-            if m.item("Update All", "", n > 0) {
-                self.update_all();
-            }
+            self.item(m, &keys::UPDATE_ALL, n > 0);
             m.separator();
-            if m.item("Quit", "Ctrl+Q", true) {
-                self.ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-            }
+            self.item(m, &keys::SETTINGS, true);
+            m.separator();
+            self.item(m, &keys::CLOSE_WINDOW, true);
+            self.item(m, &keys::QUIT, true);
         });
         m.menu("View", |m| {
             for (view, label) in VIEWS {
@@ -657,18 +735,12 @@ impl ManagerApp {
             }
         });
         m.menu("Help", |m| {
-            if m.item("Introduction", "", true) {
-                self.intro = Some(0);
-            }
-            if m.item("Releases Page", "", true) {
-                open_url(&format!("https://github.com/{}/releases", releases::repo()));
-            }
+            self.item(m, &keys::QUICK_ACTIONS, true);
+            self.item(m, &keys::KEYBOARD_SHORTCUTS, true);
+            self.item(m, &keys::INTRODUCTION, true);
+            self.item(m, &keys::RELEASES_PAGE, true);
             m.separator();
-            if m.item("About Rivet Manager", "", true) {
-                self.view = View::Settings;
-                self.settings_page = SettingsPage::About;
-                self.leave_intro();
-            }
+            self.item(m, &keys::ABOUT, true);
         });
     }
 
@@ -717,7 +789,7 @@ impl ManagerApp {
                         self.update_all();
                     }
                     let label = if self.checking { "Checking…" } else { "Check for Updates" };
-                    if ui.add_enabled(!self.checking, egui::Button::new(label).corner_radius(r_button())).on_hover_text("Ctrl+R").clicked() {
+                    if ui.add_enabled(!self.checking, egui::Button::new(label).corner_radius(r_button())).on_hover_text(self.s.keys.shown(&keys::CHECK)).clicked() {
                         self.check();
                     }
                     if self.checking {
@@ -1400,6 +1472,9 @@ impl ManagerApp {
                 SettingsPage::Tools => {
                     prefs::tools(ui, "Rivet Manager", "", &rivet_install::tools::tools(), &mut self.s.ai);
                 }
+                SettingsPage::Keyboard => {
+                    rivet_look::keys::page(ui, "manager-keys", &mut self.s.keys, crate::keys::FIXED);
+                }
                 SettingsPage::About => {
                     prefs::about(ui, about_icon.as_ref(), "Rivet Manager", env!("CARGO_PKG_VERSION"), "Installs and updates the Rivet apps.");
                     ui.vertical_centered(|ui| {
@@ -1735,6 +1810,7 @@ impl eframe::App for ManagerApp {
             // "checked 3 minutes ago" keeps up.
             ctx.request_repaint_after(std::time::Duration::from_secs(30));
         }
+        self.quick_actions(&ctx);
         let v = ctx.global_style().visuals.clone();
         if let Some(mut at) = self.intro {
             let frame = egui::Frame::new().fill(v.panel_fill).inner_margin(egui::Margin::same(18));
